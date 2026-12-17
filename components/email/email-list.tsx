@@ -112,6 +112,8 @@ interface EmailListProps {
   className?: string;
   isLoading?: boolean;
   hasMore?: boolean;
+  /** Double-click opens a window: a click selects rows like a desktop app. */
+  rowSelectMode?: boolean;
   isLoadingMoreItems?: boolean;
   onOpenConversation?: (thread: ThreadGroup) => void;
   /**
@@ -225,6 +227,7 @@ export function EmailList({
   className,
   isLoading = false,
   hasMore,
+  rowSelectMode = false,
   isLoadingMoreItems,
   onOpenConversation,
   conversationInReader = false,
@@ -554,9 +557,13 @@ export function EmailList({
   // offers what its bold type says: unread while any message is (#1683).
   const [menuConversationKey, setMenuConversationKey] = useState<string | null>(null);
   const openRowContextMenu = useCallback((e: ReactMouseEvent, email: Email, conversationKey?: string) => {
+    if (rowSelectMode) {
+      const state = useEmailStore.getState();
+      if (!state.selectedEmailKeys.has(emailKeyFor(email))) state.selectOnlyRow(email);
+    }
     setMenuConversationKey(conversationKey ?? null);
     openContextMenu(e, email);
-  }, [openContextMenu]);
+  }, [openContextMenu, rowSelectMode]);
   const openMenuFrom: typeof openContextMenuFrom = (...args) => {
     setMenuConversationKey(null);
     openContextMenuFrom(...args);
@@ -1265,6 +1272,7 @@ export function EmailList({
           isExpanded={!conversationInReader && expandedThreadIds.has(thread.threadKey)}
           conversationInReader={conversationInReader}
           selectedEmailKey={selectedEmailKey}
+          rowSelectMode={rowSelectMode}
           isLoading={isLoadingThread === thread.threadKey}
           expandedEmails={threadEmailsCache.get(thread.threadKey)}
           onToggleExpand={toggleExpandFor(thread.threadKey)}
@@ -1564,6 +1572,12 @@ export function EmailList({
         data-focus-fallback=""
         className="flex-1 min-h-0 overflow-y-auto bg-background relative outline-none"
         data-tour="email-list"
+        onClick={(e) => {
+          if (!rowSelectMode) return;
+          const target = e.target as HTMLElement;
+          if (target.closest('[data-menu-row], button, a, input, select, textarea, [role="checkbox"], [role="menu"], [role="dialog"], nav')) return;
+          if (useEmailStore.getState().selectedEmailKeys.size > 0) clearSelection();
+        }}
         // The column header above keeps the same gutter, so its titles stay over the columns.
         style={listColumns ? { scrollbarGutter: 'stable' } : undefined}
       >

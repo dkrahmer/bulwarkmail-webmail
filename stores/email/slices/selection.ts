@@ -40,7 +40,7 @@ export function announceOpenEmail(email: Email | null): void {
   if (emailHooks.onEmailOpen.size > 0) emailHooks.onEmailOpen.emitSync(emailToReadView(email));
 }
 
-export function createSelectionSlice(set: StoreSet, get: StoreGet): Pick<EmailStore, 'selectEmail' | 'beginOpenEmail' | 'finishOpenEmail' | 'abandonOpenEmail' | 'toggleEmailSelection' | 'setListRows' | 'selectRangeEmails' | 'extendSelection' | 'selectAllEmails' | 'clearSelection'> {
+export function createSelectionSlice(set: StoreSet, get: StoreGet): Pick<EmailStore, 'selectEmail' | 'beginOpenEmail' | 'finishOpenEmail' | 'abandonOpenEmail' | 'toggleEmailSelection' | 'selectOnlyRow' | 'toggleEmailRow' | 'setListRows' | 'selectRangeEmails' | 'extendSelection' | 'selectAllEmails' | 'clearSelection'> {
   return {
     // Plugins hear onEmailOpen / onEmailClose from announceOpenEmail, which
     // follows selectedEmail (the subscription at the end of this file).
@@ -81,32 +81,64 @@ export function createSelectionSlice(set: StoreSet, get: StoreGet): Pick<EmailSt
       set({ selectedEmailKeys: newSelection, lastSelectedEmailKey: key });
     },
 
+    selectOnlyRow: (email, members) => {
+      const state = get();
+      const key = emailKeyFor(email);
+      const row = state.listRows?.find((r) => r.key === key) ?? state.listRows?.find((r) => r.members.includes(key));
+      const keys = members ? members.map(emailKeyFor) : row ? row.members : [key];
+      const anchor = row?.key ?? key;
+      set({
+        selectedEmailKeys: new Set(keys),
+        lastSelectedEmailKey: anchor,
+        selectionFocus: { anchor, focus: anchor },
+      });
+    },
+
+    toggleEmailRow: (email, members) => {
+      const state = get();
+      const key = emailKeyFor(email);
+      const row = state.listRows?.find((r) => r.key === key) ?? state.listRows?.find((r) => r.members.includes(key));
+      const keys = members ? members.map(emailKeyFor) : row ? row.members : [key];
+      const anchor = row?.key ?? key;
+      const newSelection = new Set(state.selectedEmailKeys);
+      const allSelected = keys.length > 0 && keys.every((k) => newSelection.has(k));
+      for (const k of keys) {
+        if (allSelected) newSelection.delete(k);
+        else newSelection.add(k);
+      }
+      set({
+        selectedEmailKeys: newSelection,
+        lastSelectedEmailKey: anchor,
+        selectionFocus: { anchor, focus: anchor },
+      });
+    },
+
     setListRows: (rows, emails) => set({ listRows: rows, listRowsEmails: rows ? emails : null }),
 
-    selectRangeEmails: (target) => {
+    selectRangeEmails: (target, options) => {
       const { emails, lastSelectedEmailKey, selectedEmailKeys, listRows } = get();
-      const anchorKey = lastSelectedEmailKey || (emails[0] && emailKeyFor(emails[0]));
+      const additive = options?.additive ?? true;
+      const targetKey = emailKeyFor(target);
+      const anchorKey = lastSelectedEmailKey || (additive ? (emails[0] && emailKeyFor(emails[0])) : targetKey);
       if (!anchorKey) return;
-      const targetKeyForRows = emailKeyFor(target);
       if (listRows && listRows.length > 0) {
         const anchorRow = findListRow(listRows, anchorKey);
-        const targetRow = findListRow(listRows, targetKeyForRows);
+        const targetRow = findListRow(listRows, targetKey);
         if (anchorRow !== -1 && targetRow !== -1) {
-          const newSelection = new Set(selectedEmailKeys);
+          const newSelection = additive ? new Set(selectedEmailKeys) : new Set<string>();
           for (let i = Math.min(anchorRow, targetRow); i <= Math.max(anchorRow, targetRow); i++) {
             for (const key of listRows[i].members) newSelection.add(key);
           }
-          set({ selectedEmailKeys: newSelection, selectionFocus: { anchor: anchorKey, focus: targetKeyForRows } });
+          set({ selectedEmailKeys: newSelection, selectionFocus: { anchor: anchorKey, focus: targetKey } });
           return;
         }
       }
       const anchorIndex = emails.findIndex(e => emailKeyFor(e) === anchorKey);
-      const targetKey = emailKeyFor(target);
       const targetIndex = emails.findIndex(e => emailKeyFor(e) === targetKey);
       if (anchorIndex === -1 || targetIndex === -1) return;
       const start = Math.min(anchorIndex, targetIndex);
       const end = Math.max(anchorIndex, targetIndex);
-      const newSelection = new Set(selectedEmailKeys);
+      const newSelection = additive ? new Set(selectedEmailKeys) : new Set<string>();
       for (let i = start; i <= end; i++) {
         newSelection.add(emailKeyFor(emails[i]));
       }

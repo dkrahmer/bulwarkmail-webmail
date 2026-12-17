@@ -18,6 +18,17 @@ export function doubleClickOpensWindow(opts: {
 }
 
 /**
+ * Whether a click on a message row selects it like a desktop app: only when
+ * double-click opens a new window and the list is not an embedded Pro tab.
+ */
+export function rowsSelectOnClick(opts: {
+  windowDoubleClick: boolean;
+  embedded: boolean;
+}): boolean {
+  return opts.windowDoubleClick && !opts.embedded;
+}
+
+/**
  * Whether a single click on a message row opens it in the reading pane.
  * When double-click is set to open a new window (and the row is not in an
  * embedded Pro tab), single-click opening is off: only double-click acts.
@@ -26,5 +37,5 @@ export function singleClickOpensMessage(opts: {
   windowDoubleClick: boolean;
   embedded: boolean;
 }): boolean {
-  return opts.embedded || !opts.windowDoubleClick;
+  return !rowsSelectOnClick(opts);
 }

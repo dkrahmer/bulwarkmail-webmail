@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doubleClickOpensWindow, singleClickOpensMessage } from '../popout/double-click';
+import { doubleClickOpensWindow, rowsSelectOnClick, singleClickOpensMessage } from '../popout/double-click';
 import { adminPolicyPatch } from '@/stores/settings-policy';
 
 // #1814: "Double-click a message" opens a new window where messages can
@@ -21,6 +21,17 @@ describe('doubleClickOpensWindow', () => {
   it('stays as today where no window can open, and on a phone', () => {
     expect(doubleClickOpensWindow({ ...base, canOpenWindow: false, messageDoubleClick: 'new-window' })).toBe(false);
     expect(doubleClickOpensWindow({ ...base, isMobile: true, messageDoubleClick: 'new-window' })).toBe(false);
+  });
+});
+
+describe('rowsSelectOnClick', () => {
+  it('is on when double-click opens a new window outside embedded tabs', () => {
+    expect(rowsSelectOnClick({ windowDoubleClick: true, embedded: false })).toBe(true);
+  });
+
+  it('is off in reading-pane mode and embedded Pro tabs', () => {
+    expect(rowsSelectOnClick({ windowDoubleClick: false, embedded: false })).toBe(false);
+    expect(rowsSelectOnClick({ windowDoubleClick: true, embedded: true })).toBe(false);
   });
 });
 

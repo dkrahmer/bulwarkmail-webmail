@@ -48,7 +48,7 @@ import { SearchSnippetText } from "./search-snippet-text";
 import { PluginRowBadges } from "./plugin-row-badges";
 import { TeamRowBadges } from "@/components/team-mailboxes/team-row-badges";
 import { useOwnDomainAddress } from "@/hooks/use-own-domain-address";
-import { isModifiedClick, pickRowsOnClick, RowActionsButton, RowSelectCheckbox, rowAccountTintSource, rowSurfaceClasses, SwipeReveal, useRowPeople, useRowSwipe } from "@/components/email/list-row-parts";
+import { isModifiedClick, pickRowsOnClick, RowActionsButton, RowSelectCheckbox, rowAccountTintSource, rowSurfaceClasses, SwipeReveal, useRowPeople, useRowSwipe, windowsRowClick } from "@/components/email/list-row-parts";
 import { RowTranslatorsProvider, useRowTranslators } from "@/components/email/row-translators";
 import { localizeMailboxName } from "@/lib/mailbox-label";
 
@@ -484,6 +484,8 @@ interface ThreadListItemProps {
   isExpanded: boolean;
   /** emailKeyFor of the open message: ids repeat across accounts. */
   selectedEmailKey?: string;
+  /** Double-click opens a window: a click selects rows like a desktop app. */
+  rowSelectMode?: boolean;
   isLoading?: boolean;
   expandedEmails?: Email[];
   onToggleExpand: () => void;
@@ -522,6 +524,7 @@ interface ThreadListItemProps {
 interface SingleEmailItemProps {
   email: Email;
   selected: boolean;
+  rowSelectMode?: boolean;
   onClick: () => void;
   onTick?: () => void;
   onDoubleClick?: () => void;
@@ -549,7 +552,7 @@ function DraftMarker({ label }: { label: string }) {
 }
 
 const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
-  function SingleEmailItem({ email, selected, onClick, onTick, onDoubleClick, onPrefetch, onContextMenu, showPreview: showPreviewProp, rowTint, onToggleStar, onMarkAsRead, onDelete, onArchive, onSetTag, onMarkAsSpam, onUndoSpam, onOpenAttachment, loadAttachments, listFolder, hasReplyDraft = false }, ref) {
+  function SingleEmailItem({ email, selected, rowSelectMode = false, onClick, onTick, onDoubleClick, onPrefetch, onContextMenu, showPreview: showPreviewProp, rowTint, onToggleStar, onMarkAsRead, onDelete, onArchive, onSetTag, onMarkAsSpam, onUndoSpam, onOpenAttachment, loadAttachments, listFolder, hasReplyDraft = false }, ref) {
     const { viewer: t, batch: tBatch, hover: tHover, list: tStatus } = useRowTranslators()!;
     const tUnknown = t('unknown_sender');
     const tNoSubject = t('no_subject');
@@ -586,10 +589,12 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
     // Whether this row is ticked and whether anything is, not the selection
     // itself: a new selection (each tick, every folder switch) would draw
     // every row on screen again.
-    const { isChecked, selecting, toggleEmailSelection, selectRangeEmails, isUnifiedView } = useEmailStore(useShallow((state) => ({
+    const { isChecked, selecting, toggleEmailSelection, selectOnlyRow, toggleEmailRow, selectRangeEmails, isUnifiedView } = useEmailStore(useShallow((state) => ({
       isChecked: state.selectedEmailKeys.has(emailKeyFor(email)),
       selecting: state.selectedEmailKeys.size > 0,
       toggleEmailSelection: state.toggleEmailSelection,
+      selectOnlyRow: state.selectOnlyRow,
+      toggleEmailRow: state.toggleEmailRow,
       selectRangeEmails: state.selectRangeEmails,
       isUnifiedView: state.isUnifiedView,
     })));
@@ -719,6 +724,20 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
 
     const handleClick = (e: React.MouseEvent) => {
       if (swipeEnabled && consumeTap()) { return; }
+      if (rowSelectMode) {
+        const action = windowsRowClick(e);
+        if (action === 'toggle') {
+          e.preventDefault();
+          toggleEmailRow(email);
+        } else if (action === 'range' || action === 'add-range') {
+          e.preventDefault();
+          selectRangeEmails(email, { additive: action === 'add-range' });
+        } else {
+          selectOnlyRow(email);
+        }
+        onTick?.();
+        return;
+      }
       if (pickRowsOnClick(e, {
         toggle: () => { toggleEmailSelection(email); onTick?.(); },
         range: () => { selectRangeEmails(email); onTick?.(); },
@@ -762,7 +781,8 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
           onOpenMenu: onContextMenu ? handleContextMenu : undefined,
         })}
         className={cn(
-          "@container/mail-row relative group cursor-pointer select-none transition-shadow duration-200 border-b border-border overflow-hidden",
+          "@container/mail-row relative group select-none transition-shadow duration-200 border-b border-border overflow-hidden",
+          rowSelectMode ? "cursor-default" : "cursor-pointer",
           mvMobileRow && "border-b-transparent",
           rowSurfaceClasses({
             tint: resolvedRowTint, selected, checked: isChecked, unread: isUnread, mvRow, mvMobileRow, pressed: isPressed,
@@ -772,7 +792,7 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
         onClick={handleClick}
         onDoubleClick={(e) => {
           if (isModifiedClick(e)) return;
-          if (!onDoubleClick || togglesOnClick) return;
+          if (!onDoubleClick || (!rowSelectMode && togglesOnClick)) return;
           e.preventDefault();
           onDoubleClick();
         }}
@@ -1115,6 +1135,7 @@ const ThreadListItemRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
         ref={ref}
         email={latestEmail}
         selected={props.selectedEmailKey === emailKeyFor(latestEmail)}
+        rowSelectMode={props.rowSelectMode}
         onClick={() => onEmailSelect(latestEmail)}
         onTick={onTick ? () => onTick(latestEmail) : undefined}
         onDoubleClick={onEmailDoubleClick ? () => onEmailDoubleClick(latestEmail) : undefined}
@@ -1156,6 +1177,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
     onContextMenu,
     onOpenConversation,
     conversationInReader = false,
+    rowSelectMode = false,
     onToggleStar,
     onMarkAsRead,
     onDelete,
@@ -1207,10 +1229,12 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
     // count update, and subscribing to it re-rendered every row for each.
     const { mailboxId: selectedMailbox, role: currentMailboxRole } = useRowFolder(listFolder);
     // See SingleEmailItem: what the selection means for this row, not the selection.
-    const { isChecked, selecting, toggleEmailSelection, selectRangeEmails, isUnifiedView } = useEmailStore(useShallow((state) => ({
+    const { isChecked, selecting, toggleEmailSelection, selectOnlyRow, toggleEmailRow, selectRangeEmails, isUnifiedView } = useEmailStore(useShallow((state) => ({
       isChecked: thread.emails.some((e) => state.selectedEmailKeys.has(emailKeyFor(e))),
       selecting: state.selectedEmailKeys.size > 0,
       toggleEmailSelection: state.toggleEmailSelection,
+      selectOnlyRow: state.selectOnlyRow,
+      toggleEmailRow: state.toggleEmailRow,
       selectRangeEmails: state.selectRangeEmails,
       isUnifiedView: state.isUnifiedView,
     })));
@@ -1338,6 +1362,20 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
 
     const handleHeaderClick = (e: React.MouseEvent) => {
       if (threadSwipeEnabled && threadConsumeTap()) { return; }
+      if (rowSelectMode) {
+        const action = windowsRowClick(e);
+        if (action === 'toggle') {
+          e.preventDefault();
+          toggleEmailRow(latestEmail, thread.emails);
+        } else if (action === 'range' || action === 'add-range') {
+          e.preventDefault();
+          selectRangeEmails(latestEmail, { additive: action === 'add-range' });
+        } else {
+          selectOnlyRow(latestEmail, thread.emails);
+        }
+        onTick?.(latestEmail);
+        return;
+      }
       if (pickRowsOnClick(e, {
         // Every message of the conversation.
         toggle: () => { thread.emails.forEach(em => toggleEmailSelection(em)); onTick?.(latestEmail); },
@@ -1431,7 +1469,8 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
           data-mv-row={mvRow && !rowTint ? "" : undefined}
           data-checked={isChecked ? "" : undefined}
           className={cn(
-            "@container/mail-row relative group cursor-pointer select-none transition-shadow duration-200 overflow-hidden",
+            "@container/mail-row relative group select-none transition-shadow duration-200 overflow-hidden",
+            rowSelectMode ? "cursor-default" : "cursor-pointer",
             rowSurfaceClasses({
               tint: rowTint, selected: isSelected, checked: isChecked, unread: hasUnread, mvRow, mvMobileRow,
               expanded: isExpanded, pressed: isThreadPressed,
@@ -1440,7 +1479,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
           onClick={handleHeaderClick}
           onDoubleClick={(e) => {
             if (isModifiedClick(e)) return;
-            if (!onEmailDoubleClick || threadTogglesOnClick) return;
+            if (!onEmailDoubleClick || (!rowSelectMode && threadTogglesOnClick)) return;
             e.preventDefault();
             onEmailDoubleClick(latestEmail);
           }}
@@ -1864,6 +1903,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
                   key={email.id}
                   email={email}
                   selected={emailKeyFor(email) === selectedEmailKey}
+                  rowSelectMode={rowSelectMode}
                   isLast={index === emailsToShow.length - 1}
                   onClick={() => onEmailSelect(email)}
                   onDoubleClick={onEmailDoubleClick ? () => onEmailDoubleClick(email) : undefined}

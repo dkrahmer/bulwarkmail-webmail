@@ -457,6 +457,125 @@ describe('ThreadListItem whole row toggles in selection mode', () => {
   });
 });
 
+describe('ThreadListItem desktop row selection in double-click mode', () => {
+  const conversation = () => [
+    makeEmail({ id: 'older', subject: 'Test Subject', preview: 'Older preview', receivedAt: '2024-01-14T10:00:00Z' }),
+    makeEmail({ id: 'newer', subject: 'Test Subject', preview: 'Newer preview', receivedAt: '2024-01-15T10:00:00Z' }),
+  ];
+  const selection = () => [...useEmailStore.getState().selectedEmailKeys].sort();
+
+  function setup(
+    emails: Email[],
+    { rowSelectMode = true, selected = [], isExpanded = false }: {
+      rowSelectMode?: boolean; selected?: string[]; isExpanded?: boolean;
+    } = {},
+  ) {
+    useSettingsStore.setState({ interfaceLayout: 'default', mailLayout: 'split', density: 'regular' } as never);
+    useUIStore.setState({ isMobile: false, isCompact: false, isDesktop: true });
+    useEmailStore.setState({
+      emails,
+      listRows: emails.map((email) => ({ key: emailKeyFor(email), members: [emailKeyFor(email)] })),
+      selectedEmailKeys: new Set(selected),
+      lastSelectedEmailKey: null,
+      selectionFocus: null,
+      selectedMailbox: 'inbox',
+    });
+    const onEmailSelect = vi.fn();
+    const onEmailDoubleClick = vi.fn();
+    const onToggleExpand = vi.fn();
+    const threads = groupEmailsByThread(emails);
+    return {
+      ...render(
+        <>
+          {threads.map((thread) => (
+            <ThreadListItem
+              key={thread.threadKey}
+              thread={thread}
+              isExpanded={isExpanded}
+              expandedEmails={isExpanded ? thread.emails : undefined}
+              rowSelectMode={rowSelectMode}
+              onToggleExpand={onToggleExpand}
+              onEmailSelect={onEmailSelect}
+              onEmailDoubleClick={onEmailDoubleClick}
+            />
+          ))}
+        </>
+      ),
+      onEmailSelect,
+      onEmailDoubleClick,
+      onToggleExpand,
+    };
+  }
+
+  it('selects only one row on a click, without opening it', () => {
+    const { onEmailSelect } = setup([makeEmail()], { selected: ['other'] });
+    fireEvent.click(screen.getByText('Test Subject'));
+    expect(onEmailSelect).not.toHaveBeenCalled();
+    expect(selection()).toEqual(['email-1']);
+  });
+
+  it('adds and removes a row with Ctrl-click', () => {
+    setup([makeEmail()], { selected: ['other'] });
+    const row = screen.getByText('Test Subject');
+    fireEvent.click(row, { ctrlKey: true });
+    expect(selection()).toEqual(['email-1', 'other']);
+    fireEvent.click(row, { ctrlKey: true });
+    expect(selection()).toEqual(['other']);
+  });
+
+  it('replaces the selection on Shift-click and adds a Ctrl+Shift range', () => {
+    const mails = ['A', 'B', 'C', 'D'].map((id) => makeEmail({ id, threadId: `thread-${id}`, subject: `Mail ${id}` }));
+    setup(mails, { selected: ['D'] });
+    act(() => { useEmailStore.setState({ lastSelectedEmailKey: 'A' }); });
+    fireEvent.click(screen.getByText('Mail C'), { shiftKey: true });
+    expect(selection()).toEqual(['A', 'B', 'C']);
+
+    act(() => { useEmailStore.setState({ selectedEmailKeys: new Set(['D']), lastSelectedEmailKey: 'B' }); });
+    fireEvent.click(screen.getByText('Mail C'), { ctrlKey: true, shiftKey: true });
+    expect(selection()).toEqual(['B', 'C', 'D']);
+  });
+
+  it('opens the window on a double click even when rows are selected', () => {
+    const { onEmailSelect, onEmailDoubleClick } = setup([makeEmail()], { selected: ['email-1'] });
+    fireEvent.doubleClick(screen.getByText('Test Subject'));
+    expect(onEmailSelect).not.toHaveBeenCalled();
+    expect(onEmailDoubleClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'email-1' }));
+  });
+
+  it('selects a whole conversation on a click, and opens it on a double click', () => {
+    const { onEmailSelect, onEmailDoubleClick, onToggleExpand } = setup(conversation());
+    const row = screen.getByText('Test Subject');
+    fireEvent.click(row);
+    expect(onEmailSelect).not.toHaveBeenCalled();
+    expect(onToggleExpand).not.toHaveBeenCalled();
+    expect(selection()).toEqual(['newer', 'older']);
+    fireEvent.doubleClick(row);
+    expect(onEmailDoubleClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'newer' }));
+  });
+
+  it('selects one message inside an unfolded thread', () => {
+    const { onEmailSelect } = setup(conversation(), { isExpanded: true });
+    fireEvent.click(screen.getByText('Older preview'));
+    expect(onEmailSelect).not.toHaveBeenCalled();
+    expect(selection()).toEqual(['older']);
+  });
+
+  it('uses the arrow cursor on the row and keeps the hand on row controls', () => {
+    const { container } = setup([makeEmail()]);
+    const row = screen.getByTestId('email-list-item');
+    expect(row.className).toContain('cursor-default');
+    expect(row.className).not.toContain('cursor-pointer');
+    expect(container.querySelector('[data-select-gutter]')?.className).toContain('cursor-pointer');
+  });
+
+  it('keeps the reading-pane click behavior when the mode is off', () => {
+    const { onEmailSelect } = setup([makeEmail()], { rowSelectMode: false });
+    fireEvent.click(screen.getByText('Test Subject'));
+    expect(onEmailSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('email-list-item').className).toContain('cursor-pointer');
+  });
+});
+
 describe('ThreadListItem avatar gutter (#1381)', () => {
   function setup(emails: Email[]) {
     useSettingsStore.setState({ interfaceLayout: 'default', mailLayout: 'split', density: 'regular' } as never);

@@ -323,7 +323,11 @@ export interface EmailStore {
   fetchTagCounts: (client: IJMAPClient) => Promise<void>;
   /** Take the email, not its id: the id alone collides across accounts. */
   toggleEmailSelection: (email: SelectableEmail) => void;
-  selectRangeEmails: (target: SelectableEmail) => void;
+  /** Select one list row (all its conversation messages) and clear the rest. */
+  selectOnlyRow: (email: SelectableEmail, members?: SelectableEmail[]) => void;
+  /** Add or remove a whole list row (all its conversation messages). */
+  toggleEmailRow: (email: SelectableEmail, members?: SelectableEmail[]) => void;
+  selectRangeEmails: (target: SelectableEmail, options?: { additive?: boolean }) => void;
   /**
    * Shift+Arrow (and Shift+J/K): grow or shrink the selection by one row,
    * from the open or last ticked message, like a desktop mail client. (#992)

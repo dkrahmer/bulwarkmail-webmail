@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { EmailList } from '../email-list';
@@ -93,5 +93,64 @@ describe('email list rows for shift-click ranges (#1230)', () => {
     const view = render(<EmailList emails={INBOX} />);
     view.unmount();
     expect(useEmailStore.getState().listRows).toBeNull();
+  });
+});
+
+describe('desktop row selection in double-click mode', () => {
+  const selection = () => [...useEmailStore.getState().selectedEmailKeys].sort();
+
+  it('selects only one row and clears the old selection', () => {
+    render(<EmailList emails={INBOX} />);
+    useEmailStore.setState({ selectedEmailKeys: new Set(['A', 'D']), lastSelectedEmailKey: 'D' });
+    act(() => {
+      useEmailStore.getState().selectOnlyRow({ id: 'B' });
+    });
+    expect(selection()).toEqual(['B']);
+    expect(useEmailStore.getState().lastSelectedEmailKey).toBe('B');
+  });
+
+  it('selects and toggles a whole conversation row', () => {
+    render(<EmailList emails={INBOX} />);
+    act(() => {
+      useEmailStore.getState().selectOnlyRow({ id: 't3' });
+    });
+    expect(selection()).toEqual(['t1', 't2', 't3']);
+    act(() => {
+      useEmailStore.getState().toggleEmailRow({ id: 't3' });
+    });
+    expect(selection()).toEqual([]);
+    act(() => {
+      useEmailStore.getState().selectOnlyRow({ id: 'A' });
+      useEmailStore.getState().toggleEmailRow({ id: 't3' });
+    });
+    expect(selection()).toEqual(['A', 't1', 't2', 't3']);
+  });
+
+  it('replaces the selection on a range, and adds on a Ctrl+Shift range', () => {
+    render(<EmailList emails={INBOX} />);
+    act(() => {
+      useEmailStore.getState().selectOnlyRow({ id: 'D' });
+      useEmailStore.getState().selectOnlyRow({ id: 'A' });
+      useEmailStore.getState().selectRangeEmails({ id: 'B' }, { additive: false });
+    });
+    expect(selection()).toEqual(['A', 'B']);
+    act(() => {
+      useEmailStore.setState({ selectedEmailKeys: new Set(['D']), lastSelectedEmailKey: 'A' });
+      useEmailStore.getState().selectRangeEmails({ id: 'B' }, { additive: true });
+    });
+    expect(selection()).toEqual(['A', 'B', 'D']);
+  });
+
+  it('clears the selection on empty list space only in row-select mode', () => {
+    useEmailStore.setState({ selectedEmailKeys: new Set(['A']) });
+    const { container, unmount } = render(<EmailList emails={INBOX} rowSelectMode />);
+    fireEvent.click(container.querySelector('[data-tour="email-list"]')!);
+    expect(selection()).toEqual([]);
+    unmount();
+
+    useEmailStore.setState({ selectedEmailKeys: new Set(['A']) });
+    const normal = render(<EmailList emails={INBOX} />);
+    fireEvent.click(normal.container.querySelector('[data-tour="email-list"]')!);
+    expect(selection()).toEqual(['A']);
   });
 });

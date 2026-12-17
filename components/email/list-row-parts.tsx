@@ -25,6 +25,19 @@ export function isModifiedClick(e: React.MouseEvent): boolean {
   return e.ctrlKey || e.metaKey || e.shiftKey;
 }
 
+export type WindowsRowClick = 'select' | 'toggle' | 'range' | 'add-range';
+
+/**
+ * Desktop-style row click rules used when double-click opens a new window:
+ * a plain click selects only that row, Ctrl/⌘ click toggles it, Shift click
+ * selects a range, and Ctrl/⌘+Shift click adds that range to the selection.
+ */
+export function windowsRowClick(e: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }): WindowsRowClick {
+  if (e.shiftKey) return e.ctrlKey || e.metaKey ? 'add-range' : 'range';
+  if (e.ctrlKey || e.metaKey) return 'toggle';
+  return 'select';
+}
+
 /**
  * Ctrl/⌘ click ticks or unticks the row, Shift click ticks the range up to
  * it. True when the click did one of them, so the row neither opens nor

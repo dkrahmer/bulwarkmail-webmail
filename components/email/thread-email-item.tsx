@@ -13,7 +13,7 @@ import { useBrandDomain } from "@/hooks/use-brand-domain";
 import { Paperclip, Star, Circle, CheckSquare, Square, Reply, Forward, CalendarClock } from "@/components/icons";
 import { useEmailDrag } from "@/hooks/use-email-drag";
 import { useLongPress } from "@/hooks/use-long-press";
-import { isModifiedClick, pickRowsOnClick } from "@/components/email/list-row-parts";
+import { isModifiedClick, pickRowsOnClick, windowsRowClick } from "@/components/email/list-row-parts";
 import { useEmailStore } from "@/stores/email-store";
 import { useShallow } from "zustand/react/shallow";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -32,6 +32,7 @@ import { rowA11yProps, rowLabel } from "./list-a11y";
 interface ThreadEmailItemProps {
   email: Email;
   selected?: boolean;
+  rowSelectMode?: boolean;
   isLast?: boolean;
   onClick?: () => void;
   onDoubleClick?: () => void;
@@ -41,6 +42,7 @@ interface ThreadEmailItemProps {
 export function ThreadEmailItem({
   email,
   selected,
+  rowSelectMode = false,
   isLast = false,
   onClick,
   onDoubleClick,
@@ -63,10 +65,12 @@ export function ThreadEmailItem({
   const sender = email.from?.[0];
   const senderWarning = useSenderWarning(email);
   const brandDomain = useBrandDomain(email);
-  const { selectedMailbox, selectedEmailKeys, toggleEmailSelection, selectRangeEmails } = useEmailStore(useShallow((state) => ({
+  const { selectedMailbox, selectedEmailKeys, toggleEmailSelection, selectOnlyRow, toggleEmailRow, selectRangeEmails } = useEmailStore(useShallow((state) => ({
     selectedMailbox: state.selectedMailbox,
     selectedEmailKeys: state.selectedEmailKeys,
     toggleEmailSelection: state.toggleEmailSelection,
+    selectOnlyRow: state.selectOnlyRow,
+    toggleEmailRow: state.toggleEmailRow,
     selectRangeEmails: state.selectRangeEmails,
   })));
   const density = useSettingsStore((state) => state.density);
@@ -101,6 +105,19 @@ export function ThreadEmailItem({
   };
 
   const handleClick = (e: React.MouseEvent) => {
+    if (rowSelectMode) {
+      const action = windowsRowClick(e);
+      if (action === 'toggle') {
+        e.preventDefault();
+        toggleEmailRow(email);
+      } else if (action === 'range' || action === 'add-range') {
+        e.preventDefault();
+        selectRangeEmails(email, { additive: action === 'add-range' });
+      } else {
+        selectOnlyRow(email);
+      }
+      return;
+    }
     if (pickRowsOnClick(e, { toggle: () => toggleEmailSelection(email), range: () => selectRangeEmails(email) })) {
       return;
     } else if (selectedEmailKeys.size > 0) {
@@ -160,7 +177,8 @@ export function ThreadEmailItem({
         {...a11y}
         data-testid="thread-email-row"
         className={cn(
-          "relative cursor-pointer select-none px-3 transition-colors duration-150",
+          "relative select-none px-3 transition-colors duration-150",
+          rowSelectMode ? "cursor-default" : "cursor-pointer",
           selected ? "bg-selection" : "hover:bg-muted/50",
           isUnread && !selected && "bg-warning/10",
           !isLast && "border-b border-border/30",
@@ -238,7 +256,8 @@ export function ThreadEmailItem({
       {...longPressHandlers}
       {...a11y}
       className={cn(
-        "relative cursor-pointer select-none transition-all duration-150",
+        "relative select-none transition-all duration-150",
+        rowSelectMode ? "cursor-default" : "cursor-pointer",
         "ps-12 pe-4",
         "border-s-2 border-l-transparent",
         selected
@@ -253,7 +272,7 @@ export function ThreadEmailItem({
       onClick={handleClick}
       onDoubleClick={(e) => {
         if (isModifiedClick(e)) return;
-        if (!onDoubleClick || selectedEmailKeys.size > 0) return;
+        if (!onDoubleClick || (!rowSelectMode && selectedEmailKeys.size > 0)) return;
         e.preventDefault();
         onDoubleClick();
       }}
