@@ -241,4 +241,15 @@ describe('the Undo send time after a question', () => {
     expect(takeOverAt - clock).toBeGreaterThanOrEqual(5_000);
     expect(takeOverAt - clock).toBeLessThan(5_010);
   });
+
+  it('sends at once from Send now, with no delay', async () => {
+    const onSend = vi.fn().mockResolvedValue(undefined);
+    render(<EmailComposer initialData={DRAFT} onSend={onSend} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'schedule_send' })[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'send_now' }));
+
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect(onSend.mock.calls[0][0].delayedUntil).toBeUndefined();
+  });
 });

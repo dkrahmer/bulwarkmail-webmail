@@ -133,6 +133,7 @@ const messageB = { id: 'b', threadId: 't-b', subject: 'B', receivedAt: '2026-10-
 const SOURCE_OF_A = { clientAccountId: 'login-a', accountId: 'shared' };
 
 let markEmailKeyword: ReturnType<typeof vi.fn>;
+const originalSelectEmail = useEmailStore.getState().selectEmail;
 
 beforeEach(() => {
   routing.on = true;
@@ -324,6 +325,21 @@ describe('composer actions in a window when double-click opens one', () => {
     expect(payload?.sourceEmailId).toBeUndefined();
     await settle();
     expect(screen.queryByLabelText('stub subject')).toBeNull();
+  });
+
+  it('Reply in a window leaves the main window where it is', async () => {
+    const selectEmail = vi.fn(useEmailStore.getState().selectEmail);
+    useEmailStore.setState({ selectEmail: selectEmail as never });
+    try {
+      render(<MailApp />);
+      await showsMail();
+      fireEvent.keyDown(document, { key: 'r' });
+      await waitFor(() => expect(routing.direct).toHaveLength(1));
+      await settle();
+      expect(selectEmail).not.toHaveBeenCalled();
+    } finally {
+      useEmailStore.setState({ selectEmail: originalSelectEmail } as never);
+    }
   });
 
   it.each(['r', 'c'])('keeps the composer in the main window when the browser blocks the window (%s)', async (key) => {

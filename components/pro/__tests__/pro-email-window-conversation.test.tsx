@@ -47,11 +47,12 @@ function selectorStore<T extends object>(state: T) {
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: selectorStore({ client: null, activeAccountId: 'dso', getClientForAccount: () => undefined }),
 }));
+const emailMark = vi.hoisted(() => ({ markAsRead: vi.fn(async () => true) }));
 vi.mock('@/stores/email-store', () => ({
   useEmailStore: selectorStore({
     fetchEmailContent: async () => null,
     deleteEmail: async () => {},
-    markAsRead: async () => {},
+    markAsRead: emailMark.markAsRead,
     toggleStar: async () => {},
     moveToMailbox: async () => {},
     setEmailKeywordsLocal: () => {},
@@ -120,6 +121,15 @@ describe('a message window', () => {
     await waitFor(() => expect((viewerProps.current?.mvConversation as Array<{ id: string }> | undefined)?.map((e) => e.id)).toEqual(['m1', 'm2']));
     expect(viewerProps.current?.conversationPane).toBe(true);
     expect(client.getThread).toHaveBeenCalledWith('t1', 'a');
+  });
+
+  it('marks the open unread message read at once in a message window', async () => {
+    emailMark.markAsRead.mockClear();
+    const client = makeClient();
+    render(<ProEmailView emailId="m2" client={client as never} clientAccountId="dso" onOpenCompose={vi.fn(async () => true)} onClose={vi.fn()} conversation markReadOnOpen replyActionsOnTop />);
+    await waitFor(() => expect(viewerProps.current?.email).toBeTruthy());
+    await waitFor(() => expect(emailMark.markAsRead).toHaveBeenCalledWith(client, 'm2', true, undefined, expect.objectContaining({ clientAccountId: 'dso' })));
+    expect(viewerProps.current?.topReplyActions).toBe(true);
   });
 
   it('keeps one message with "Show emails as individual messages"', async () => {

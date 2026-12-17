@@ -381,6 +381,8 @@ export interface ReaderToolbarProps {
   isFocusedMailLayout: boolean;
   mvViewer: boolean;
   mvMobileViewer: boolean;
+  /** Show Reply / Reply all / Forward on the top toolbar even in Mountain View. */
+  replyActionsOnTop?: boolean;
   mvPosition?: { index: number; total: number };
   onBack?: () => void;
   onNavigatePrev?: () => void;
@@ -463,7 +465,7 @@ export interface ReaderToolbarProps {
 export function renderReaderToolbarItems(p: ReaderToolbarProps, showBackButton: boolean) {
   const {
     t, tActions, tP3, tWindows, email, barActions, withShortcut, toolbarRef, toolbarPosition, showToolbarLabels,
-    interfaceLayout, isMobile, isFocusedMailLayout, mvViewer, mvMobileViewer, onBack, isScheduled, canCancelScheduled,
+    interfaceLayout, isMobile, isFocusedMailLayout, mvViewer, mvMobileViewer, replyActionsOnTop, onBack, isScheduled, canCancelScheduled,
     isDraft, savedFile, isUnread, isInJunkFolder, isInTrashFolder, isFullscreen, currentMailboxRole, rescheduleScheduled,
     setRescheduleOpen, onCancelScheduledForEdit, onCancelScheduledSend, readerActionContext, readerActionTarget,
     onUndoSpam, onMarkAsSpam, spamApplicable, restoreTarget, archiveInbox, archiveActionEnabled, onArchive, onDelete,
@@ -560,7 +562,7 @@ export function renderReaderToolbarItems(p: ReaderToolbarProps, showBackButton: 
             <span className="text-sm">{barActions.editDraft.label}</span>
           </Button>
         )}
-        {!isScheduled && !isDraft && !mvViewer && barActions.replies.map(({ key, icon: Icon, label, title, run }) => (
+        {!isScheduled && !isDraft && (!mvViewer || replyActionsOnTop) && barActions.replies.map(({ key, icon: Icon, label, title, run }) => (
           <Button
             key={key}
             variant="ghost"

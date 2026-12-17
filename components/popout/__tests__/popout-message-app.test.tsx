@@ -17,8 +17,10 @@ type ViewProps = {
   liveState?: { keywords?: Record<string, boolean>; mailboxIds?: Record<string, boolean> } | null;
   onLoaded?: (email: Email) => void;
   onClose: () => void;
-  onOpenCompose?: (data: { mode: string }) => void;
+  onOpenCompose?: (data: { mode: string }) => void | Promise<boolean>;
   onMailChanged?: () => void;
+  markReadOnOpen?: boolean;
+  replyActionsOnTop?: boolean;
 };
 let view: ViewProps;
 
@@ -43,6 +45,12 @@ vi.mock('../popout-saved-message', () => ({
   },
 }));
 
+const popoutOpen = vi.hoisted(() => ({ openComposerWindow: vi.fn() }));
+vi.mock('@/lib/popout/open', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/popout/open')>()),
+  openComposerWindow: popoutOpen.openComposerWindow,
+}));
+
 const { PopoutMessageApp } = await import('../popout-message-app');
 
 const original = { auth: useAuthStore.getState(), email: useEmailStore.getState() };
@@ -58,6 +66,7 @@ const settle = async () => {
 
 beforeEach(() => {
   FakeBroadcastChannel.reset();
+  popoutOpen.openComposerWindow.mockReset();
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
   window.history.replaceState(null, '', '/en/popout/message/m%2F1?account=login-b&owner=group');
   found = [EMAIL];
@@ -93,12 +102,15 @@ describe('a message opened from a bulwark:// link', () => {
     render(<PopoutMessageApp id="m/1" />);
     await settle();
     expect((view as unknown as { noAutomaticActions?: boolean }).noAutomaticActions).toBe(true);
+    expect(view.markReadOnOpen).toBe(false);
   });
 
-  it('an ordinary pop-out acts as ever', async () => {
+  it('an ordinary pop-out acts as ever and marks the message read when it opens', async () => {
     render(<PopoutMessageApp id="m/1" />);
     await settle();
     expect((view as unknown as { noAutomaticActions?: boolean }).noAutomaticActions).toBeFalsy();
+    expect(view.markReadOnOpen).toBe(true);
+    expect(view.replyActionsOnTop).toBe(true);
   });
 });
 
@@ -228,6 +240,26 @@ describe('PopoutMessageApp', () => {
     await settle();
     act(() => view.onClose());
     expect(close).toHaveBeenCalledTimes(1);
+    close.mockRestore();
+  });
+
+  it.each(['reply', 'replyAll', 'forward'])('closes the message window when %s opens a composer window', async (mode) => {
+    popoutOpen.openComposerWindow.mockReturnValue({ handOver: vi.fn(async () => true), cancel: vi.fn() });
+    const close = vi.spyOn(window, 'close').mockImplementation(() => {});
+    render(<PopoutMessageApp id="m1" />);
+    await settle();
+    await act(async () => { await view.onOpenCompose?.({ mode }); });
+    expect(close).toHaveBeenCalledTimes(1);
+    close.mockRestore();
+  });
+
+  it('keeps the message window open when the composer window does not show', async () => {
+    popoutOpen.openComposerWindow.mockReturnValue({ handOver: vi.fn(async () => false), cancel: vi.fn() });
+    const close = vi.spyOn(window, 'close').mockImplementation(() => {});
+    render(<PopoutMessageApp id="m1" />);
+    await settle();
+    await act(async () => { await view.onOpenCompose?.({ mode: 'reply' }); });
+    expect(close).not.toHaveBeenCalled();
     close.mockRestore();
   });
 });

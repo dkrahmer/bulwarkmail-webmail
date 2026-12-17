@@ -235,6 +235,11 @@ function PopoutMessage({ emailId, accountId, ownerAccountId, fromLink }: { email
   }, []);
 
   const openCompose = useComposeWindow(login);
+  const openComposeFromMessage = useCallback(async (data: Omit<ProComposeTabData, "sessionId">) => {
+    const shown = await openCompose(data);
+    if (shown && data.mode !== "compose") handleClose();
+    return shown;
+  }, [openCompose, handleClose]);
 
   if (!client) {
     return (
@@ -270,10 +275,12 @@ function PopoutMessage({ emailId, accountId, ownerAccountId, fromLink }: { email
         accountId={ownerAccountId}
         onLoaded={handleLoaded}
         onClose={handleClose}
-        onOpenCompose={openCompose}
+        onOpenCompose={openComposeFromMessage}
         liveState={liveState}
         onMailChanged={handleMailChanged}
         noAutomaticActions={fromLink}
+        markReadOnOpen={!fromLink}
+        replyActionsOnTop
         conversation
         className="min-h-0 w-full flex-1"
       />
@@ -288,6 +295,11 @@ export function PopoutMessageApp({ id }: { id: string }) {
   const [launch, setLaunch] = useState(() => readLaunch(id));
   const { pending, login } = useAddressLogin(launch.accountId);
   const openCompose = useComposeWindow(login);
+  const openComposeFromFile = useCallback(async (data: Omit<ProComposeTabData, "sessionId">) => {
+    const shown = await openCompose(data);
+    if (shown) closePopoutWindow();
+    return shown;
+  }, [openCompose]);
   // A message from a file went into a folder: from now on the window is that message's,
   // and a reload opens it there.
   const onImported = useCallback((target: { emailId: string; ownerAccountId?: string }) => {
@@ -311,7 +323,7 @@ export function PopoutMessageApp({ id }: { id: string }) {
   return (
     <PopoutShell kind="message" accountId={login}>
       {launch.blobId ? (
-        <PopoutSavedMessage blobId={launch.blobId} name={launch.fileName} accountId={login} openCompose={openCompose} onImported={onImported} />
+        <PopoutSavedMessage blobId={launch.blobId} name={launch.fileName} accountId={login} openCompose={openComposeFromFile} onImported={onImported} />
       ) : (
         <PopoutMessage key={launch.emailId} emailId={launch.emailId} accountId={login} ownerAccountId={launch.ownerAccountId} fromLink={launch.fromLink} />
       )}

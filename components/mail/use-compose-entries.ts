@@ -594,8 +594,10 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
       } : null;
     }
     if (!found || discardingDraftIdsRef.current.has(found.draft.id)) return false;
-    const shown = useEmailStore.getState().selectedEmail;
-    if (!shown || emailKeyFor(shown) !== emailKeyFor(open)) selectEmail(open);
+    if (!windowTarget) {
+      const shown = useEmailStore.getState().selectedEmail;
+      if (!shown || emailKeyFor(shown) !== emailKeyFor(open)) selectEmail(open);
+    }
     await handleEditDraft(found.draft, found.source, { underMessage: true, replyAllTo: mode === 'replyAll' ? open : undefined, windowTarget, replySource: open });
     return true;
   };
@@ -660,7 +662,8 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
           mode: hooks.pluginMode,
         });
         if (!ok) { reservation.target?.cancel(); return; }
-        selectEmail(source);
+        // A composer window shows the reply on its own: keep the main window where it is.
+        if (!reservation.target) selectEmail(source);
         quoteHeader = await prepareComposerQuoteHeader(source, mode);
       } else {
         setComposerQuoteHeader(null);
@@ -682,6 +685,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
           if (shown) return;
           opened.cancel();
           toast.error(t('pwaWindows.window_not_ready'));
+          if (source) selectEmail(source);
           openInline(quoteHeader, gate.prefill);
         });
         return;
@@ -787,6 +791,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
       windowTarget.cancel();
       toast.error(t('pwaWindows.window_not_ready'));
       composerStaysHereRef.current = true;
+      if (replySource) selectEmail(replySource);
     }
     // Increment session ID to force the composer to remount with fresh state,
     // even if it was already open (e.g. right-clicking a draft while composing).

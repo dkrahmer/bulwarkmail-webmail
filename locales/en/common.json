@@ -2548,7 +2548,7 @@
       "send_delay": {
         "label": "Undo send / send delay",
         "description": "Delay normal sends by a short server-side window.",
-        "off": "Off",
+        "off": "Send immediately",
         "seconds": "{seconds} seconds",
         "unsupported": "The current account does not advertise delayed-send support. The setting is still saved for other accounts."
       },

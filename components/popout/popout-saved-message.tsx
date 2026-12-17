@@ -181,6 +181,7 @@ export function PopoutSavedMessage({ blobId, name, accountId, openCompose, onImp
           email={email}
           savedFile
           noAutomaticActions
+          topReplyActions
           blobSource={blobSource}
           onReply={(draftText) => reply("reply", draftText)}
           onReplyAll={() => reply("replyAll")}

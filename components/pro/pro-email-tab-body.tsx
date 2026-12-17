@@ -99,6 +99,10 @@ interface ProEmailViewProps {
   onMailChanged?: () => void;
   /** See EmailViewer. */
   noAutomaticActions?: boolean;
+  /** Mark an unread message read as soon as it opens here (a message window). */
+  markReadOnOpen?: boolean;
+  /** Show Reply / Reply all / Forward on the reader's top toolbar, also in Mountain View. */
+  replyActionsOnTop?: boolean;
   /**
    * Show the message inside its conversation, as the mail page's reading
    * pane does (a message window). "Show emails as individual messages" keeps one.
@@ -175,7 +179,7 @@ export function buildReplyContext(email: Email, source: EmailWriteSource): ProRe
  * Hosted by `ProEmailTabBody` (a dedicated email tab) and by the folder tab's
  * reading pane.
  */
-export function ProEmailView({ emailId, client: clientOverride, clientAccountId, accountId, onLoaded, onOpenCompose, liveState, onMailChanged, noAutomaticActions, conversation, onClose, onArchiveEmail, onMoveEmail, moveMailboxes, onTrashEmail, className }: ProEmailViewProps) {
+export function ProEmailView({ emailId, client: clientOverride, clientAccountId, accountId, onLoaded, onOpenCompose, liveState, onMailChanged, noAutomaticActions, markReadOnOpen, replyActionsOnTop, conversation, onClose, onArchiveEmail, onMoveEmail, moveMailboxes, onTrashEmail, className }: ProEmailViewProps) {
   const t = useTranslations();
   const tNotifications = useTranslations('notifications');
   const tRemove = useTranslations('remove_questions');
@@ -247,6 +251,7 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
   } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const composerSessionIdRef = useRef(0);
+  const autoMarkedWindowRef = useRef<string | null>(null);
 
   // Every compose tab opened from here asks onBeforeCompose first: a plugin
   // may stop it or prefill it. Opens straight away when nobody listens.
@@ -589,6 +594,15 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
     }
   }, [client, actionSource, onMoveEmail, markAsRead, tNotifications, onMailChanged]);
 
+  // A message window marks the message it opens read at once, whatever the
+  // reading delay says: the window itself shows that the message is open.
+  useEffect(() => {
+    if (!markReadOnOpen || !email || email.keywords?.$seen || email.keywords?.$draft || email.isScheduled) return;
+    if (autoMarkedWindowRef.current === email.id) return;
+    autoMarkedWindowRef.current = email.id;
+    void handleMarkAsRead(email.id, true, { automatic: true });
+  }, [markReadOnOpen, email, handleMarkAsRead]);
+
   const handleSetTag = useCallback((emailIdToTag: string, tagId: string | null) => {
     if (!client || !email || email.id !== emailIdToTag || !actionSource) return;
     // Toggle one tag, or clear them all, as the mail page does, down to
@@ -802,6 +816,7 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
       <ErrorBoundary fallback={EmailViewerErrorFallback}>
         <EmailViewer
           noAutomaticActions={noAutomaticActions}
+          topReplyActions={replyActionsOnTop}
           email={email}
           mvConversation={conversationView ? viewConversation.emails : undefined}
           conversationPane={conversationView}

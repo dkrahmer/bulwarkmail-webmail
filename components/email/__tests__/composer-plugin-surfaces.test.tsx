@@ -338,20 +338,18 @@ describe('composer-send-menu', () => {
     expect(schedule).toHaveTextContent('Ctrl + Shift + Enter');
   });
 
-  // compose-23: a menu with "Schedule send" as its only item.
-  it('opens the schedule dialog straight from the arrow when it is the only entry', async () => {
+  it('opens the Send menu with Send now and Schedule send from the arrow', async () => {
     useAuthStore.setState({
       client: { hasDelayedSend: () => true, getMaxDelayedSend: () => 30 * 86400, createDraft: vi.fn() } as never,
     });
     render(<EmailComposer initialData={DRAFT} onClose={vi.fn()} />);
 
     const arrow = screen.getAllByRole('button', { name: 'schedule_send' })[0];
-    expect(arrow).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(arrow).toHaveAttribute('aria-haspopup', 'menu');
     fireEvent.click(arrow);
 
-    expect(screen.queryByRole('menuitem', { name: /schedule_send/ })).toBeNull();
-    // After the send checks, which found nothing here (compose-p2-14).
-    expect(await screen.findByRole('dialog')).toHaveTextContent('schedule_send_description');
+    expect(await screen.findByRole('menuitem', { name: 'send_now' })).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem', { name: /schedule_send/ })[0]).toBeInTheDocument();
   });
 
   // compose-p2-14: the checks opened on top of the picked time and said
@@ -363,6 +361,7 @@ describe('composer-send-menu', () => {
     render(<EmailComposer initialData={{ ...DRAFT, subject: '' }} onClose={vi.fn()} />);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'schedule_send' })[0]);
+    fireEvent.click(screen.getAllByRole('menuitem', { name: /schedule_send/ })[0]);
     const warnings = await screen.findByRole('alertdialog');
     expect(screen.queryByText('schedule_send_description')).toBeNull();
     fireEvent.click(within(warnings).getByRole('button', { name: 'schedule_anyway' }));

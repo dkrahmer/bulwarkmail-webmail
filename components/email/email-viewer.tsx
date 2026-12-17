@@ -299,6 +299,8 @@ export interface EmailViewerProps {
   onToggleFullscreen?: () => void;
   /** Opens this message in its own window; left out where that isn't on offer. */
   onOpenInWindow?: () => void;
+  /** Show Reply / Reply all / Forward on the top toolbar, also in Mountain View. */
+  topReplyActions?: boolean;
   /**
    * Opened by something outside the app (a bulwark:// link), not by the user in it.
    * It shows the message and does nothing on its own: no mark as read, no read receipt.
@@ -383,6 +385,7 @@ export function EmailViewer({
   emptyPaneFooter,
   onToggleFullscreen,
   onOpenInWindow,
+  topReplyActions = false,
   noAutomaticActions = false,
   savedFile = false,
   isFullscreen = false,
@@ -494,6 +497,8 @@ export function EmailViewer({
   // and has no bar fixed at the bottom; previous / next move to the top bar.
   const mvMobileViewer = interfaceLayout === 'mountain-view' && isMobile;
   const mvReplyRow = mvViewer || mvMobileViewer;
+  // In a message window the reply buttons belong at the top, also in Mountain View.
+  const showMvReplyRow = mvReplyRow && !topReplyActions;
   // Where the open message is read inside its conversation.
   const conversationViewer = mvViewer || mvMobileViewer || (!!conversationPane && !isMobile);
   // The phone's bottom action bar: toasts sit above it.
@@ -1558,7 +1563,7 @@ export function EmailViewer({
   });
   const toolbarProps: ReaderToolbarProps = {
     t, tActions, tP3, tWindows, email, barActions, withShortcut, toolbarRef, toolbarPosition, liftToolbar, showToolbarLabels,
-    interfaceLayout, isMobile, isFocusedMailLayout, mvViewer, mvMobileViewer, mvPosition, onBack, onNavigatePrev, onNavigateNext,
+    interfaceLayout, isMobile, isFocusedMailLayout, mvViewer, mvMobileViewer, replyActionsOnTop: topReplyActions, mvPosition, onBack, onNavigatePrev, onNavigateNext,
     isScheduled, canCancelScheduled, isDraft, savedFile, isUnread, isInJunkFolder, isInTrashFolder, isFullscreen,
     currentMailboxRole, rescheduleScheduled, setRescheduleOpen, onCancelScheduledForEdit, onCancelScheduledSend,
     readerActionContext, readerActionTarget, onUndoSpam, onMarkAsSpam, spamApplicable, restoreTarget, archiveInbox,
@@ -2088,7 +2093,7 @@ export function EmailViewer({
           )}
 
           {/* Mountain View: Reply / Reply all / Forward as buttons under the message. */}
-          {mvReplyRow && !mvAwaitingConversation && !(mvViewer && mvInlineComposer) && !isDraft && !isScheduled && !isBodyLoading && (effectiveEmailContent.isHtml ? iframeReady : true) && (
+          {showMvReplyRow && !mvAwaitingConversation && !(mvViewer && mvInlineComposer) && !isDraft && !isScheduled && !isBodyLoading && (effectiveEmailContent.isHtml ? iframeReady : true) && (
             <div
               className={cn("pb-6 pt-2", isMobile ? "grid grid-cols-3 gap-2 px-4" : "flex flex-wrap items-center gap-3 px-6 lg:ps-[80px] pt-6")}
               data-mv-reply-row=""

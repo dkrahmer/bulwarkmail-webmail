@@ -25,6 +25,7 @@ import {
   Users,
   SlidersHorizontal,
   LayoutTemplate,
+  Send,
   Upload,
   Type,
   Minus,
@@ -1081,7 +1082,7 @@ export function EmailComposer({
   // a missing attachment, open proofreading issues), asked about in one dialog.
   // `schedule`: asked before the schedule dialog, which opens on "Schedule anyway".
   // `accepted`: what "Send anyway" accepts, as sendWarningsNow keys it.
-  const [sendWarnings, setSendWarnings] = useState<{ items: SendWarning[]; accepted: string[]; delayedUntil?: string; schedule?: boolean } | null>(null);
+  const [sendWarnings, setSendWarnings] = useState<{ items: SendWarning[]; accepted: string[]; delayedUntil?: string; immediate?: boolean; schedule?: boolean } | null>(null);
   const checkThenScheduleRef = useRef<() => void>(() => {});
   const fromSelectRef = useRef<HTMLSelectElement>(null);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
@@ -2741,7 +2742,8 @@ export function EmailComposer({
   const hasSendMenuActions = usePluginActions('composer-send-menu').length > 0;
   // With nothing but "Schedule send" in Send's menu, the arrow opens the
   // schedule dialog itself: a menu with one item was one click too many.
-  const sendArrowSchedules = !hasSendMenuActions && !!composerClient?.hasDelayedSend();
+  // The Send menu always offers "Send now", so the arrow opens the menu.
+  const sendArrowSchedules = false;
   const handleSendArrow = (e: React.MouseEvent<HTMLElement>) => {
     if (sendArrowSchedules) openScheduleDialog();
     else toggleSendMenu(e);
@@ -3074,8 +3076,9 @@ export function EmailComposer({
    * Undo time is never spent on reading a question (compose-p3-1). A time
    * picked in the schedule dialog stays as it is.
    */
-  const decideSendDelay = async (requestedDelayedUntil?: string): Promise<() => string | undefined> => {
+  const decideSendDelay = async (requestedDelayedUntil?: string, immediate = false): Promise<() => string | undefined> => {
     if (requestedDelayedUntil) return () => requestedDelayedUntil;
+    if (immediate) return () => undefined;
     if (sendDelaySeconds === 0) return () => undefined;
     if (composerClient?.hasDelayedSend()) {
       const seconds = sendDelaySeconds;
@@ -3484,7 +3487,7 @@ export function EmailComposer({
 
   const sendCheckedMessage = async (
     outgoingContext: OutgoingContext, ccAddresses: Recipient[], bccAddresses: Recipient[],
-    delayedUntil: string | undefined, changed: () => boolean, attempt: SendAttempt,
+    delayedUntil: string | undefined, changed: () => boolean, attempt: SendAttempt, immediate = false,
   ): Promise<SendOutcome> => {
     // Past every "don't send" early return - mark the send in flight so a
     // second click is a no-op until this resolves (reset in the finally below).
@@ -3532,7 +3535,7 @@ export function EmailComposer({
       const finalized = finalizeOutgoing(bodies, outgoingContext);
       // Whether it waits is asked now; when it goes is worked out once
       // every question below is answered.
-      const sendDelayTime = await decideSendDelay(delayedUntil);
+      const sendDelayTime = await decideSendDelay(delayedUntil, immediate);
       if (attempt.cancelled) return;
       // A file added while a check waits isn't sent with this message.
       const delivery = await prepareComposerDelivery({
@@ -3645,12 +3648,14 @@ export function EmailComposer({
   type SendOutcome = 'changed' | void;
   type SendOptions = {
     delayedUntil?: string;
+    /** Send with no Undo send delay. */
+    immediate?: boolean;
     /** Only the checks, then the schedule dialog instead of a send. */
     checkOnly?: boolean;
   };
 
   const checkAndSend = async (
-    { delayedUntil, checkOnly = false }: SendOptions, attempt: SendAttempt,
+    { delayedUntil, immediate = false, checkOnly = false }: SendOptions, attempt: SendAttempt,
   ): Promise<SendOutcome> => {
     // Everything below reads this render: the message as it is now.
     const revision = messageRevision();
@@ -3708,7 +3713,7 @@ export function EmailComposer({
     // now is left out.
     const warnings = sendWarningsNow();
     if (warnings.items.length > 0) {
-      setSendWarnings({ ...warnings, delayedUntil, ...(checkOnly ? { schedule: true } : {}) });
+      setSendWarnings({ ...warnings, delayedUntil, immediate, ...(checkOnly ? { schedule: true } : {}) });
       return;
     }
     if (checkOnly) {
@@ -3720,7 +3725,7 @@ export function EmailComposer({
     // Closed or discarded while a check asked: nothing goes.
     if (!context || attempt.cancelled || isSendingRef.current) return;
     if (changed()) return 'changed';
-    return sendCheckedMessage(context, ccAddresses, bccAddresses, delayedUntil, changed, attempt);
+    return sendCheckedMessage(context, ccAddresses, bccAddresses, delayedUntil, changed, attempt, immediate);
   };
 
   // The composer stays editable while uploads and policy loading finish.
@@ -5167,6 +5172,7 @@ export function EmailComposer({
       {discardTemplateDialog}
 
       <ContextMenu ref={sendMenu.menuRef} isOpen={showSendMenu} position={sendMenu.contextMenu.position} onClose={closeSendMenu}>
+        <ContextMenuItem icon={Send} label={tViewer('send_now')} onClick={() => { closeSendMenu(); void handleSend({ immediate: true }); }} testId="composer-send-immediately" />
         {composerClient?.hasDelayedSend() && (
           <ContextMenuItem icon={CalendarClock} label={tMenu('schedule_send')} shortcut={formatShortcutCombo('Mod + Shift + Enter')} onClick={openScheduleDialog} testId="composer-schedule-send" />
         )}
@@ -5174,7 +5180,7 @@ export function EmailComposer({
           surface="composer-send-menu"
           context={sendMenuContext}
           onSelect={closeSendMenu}
-          separator={!!composerClient?.hasDelayedSend()}
+          separator
         />
       </ContextMenu>
 
@@ -5213,7 +5219,7 @@ export function EmailComposer({
         }}
         onSendAnyway={(dontAskAgain) => {
           if (!sendWarnings) return;
-          const { items, accepted, delayedUntil, schedule } = sendWarnings;
+          const { items, accepted, delayedUntil, immediate, schedule } = sendWarnings;
           for (const key of accepted) acceptedWarningsRef.current.add(key);
           for (const warning of items) {
             if (warning.kind === 'subject') {
@@ -5225,7 +5231,7 @@ export function EmailComposer({
           }
           setSendWarnings(null);
           if (schedule) setShowScheduleDialog(true);
-          else handleSend({ delayedUntil });
+          else handleSend({ delayedUntil, immediate });
         }}
       />
 
