@@ -48,6 +48,9 @@ export interface MailSearchBarProps {
   isMobile: boolean;
   isScheduledView: boolean;
   isUnifiedView: boolean;
+  onForward?: (email: Email) => void;
+  onReply?: (email: Email) => void;
+  onReplyAll?: (email: Email) => void;
   mailboxes: Mailbox[];
   mobileSearchOpen: boolean;
   mvShell: boolean;
@@ -77,7 +80,7 @@ export function renderMailSearchBar({
   handleCreateFolderFromContextMenu, handleEmptyFolderFromContextMenu, handleManualRefresh,
   handleMarkAllFoldersRead, handleMarkFolderRead, handleSearch, handleSelectContactSuggestion,
   isAdvancedSearchOpen, isManualRefreshing, isMobile, isScheduledView, isUnifiedView, mailboxes,
-  mobileSearchOpen, mvShell, renderSearchFolderSelect, runAdvancedSearchNow, saveSearchButtons,
+  mobileSearchOpen, mvShell, onForward, onReply, onReplyAll, renderSearchFolderSelect, runAdvancedSearchNow, saveSearchButtons,
   savedSearchHelp, savedSearchHelpId, searchFilters, searchQuery, selectAllEmails, selectedEmailKeys,
   selectedFolderHasUnread, selectedMailbox, setMobileSearchOpen, setSearchFilters, setSearchQuery, t,
   toggleAdvancedSearch,
@@ -106,6 +109,9 @@ export function renderMailSearchBar({
             onEmptyFolder={selectedMailbox ? () => void handleEmptyFolderFromContextMenu(selectedMailbox) : undefined}
             onCreateFolder={() => handleCreateFolderFromContextMenu()}
             disabled={isScheduledView}
+            onReply={onReply}
+            onReplyAll={onReplyAll}
+            onForward={onForward}
           />
         ) : (
         <div className={cn("h-14 flex items-center", isMobile && mobileSearchOpen ? "px-1" : "px-3")}>

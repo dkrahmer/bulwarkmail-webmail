@@ -5,7 +5,7 @@ import { Email } from "@/lib/jmap/types";
 import { useSettingsStore } from "@/stores/settings-store";
 import type { HoverAction } from "@/stores/settings-state";
 import { cn } from "@/lib/cn";
-import { Trash2, Star, Mail, MailOpen, Archive, Inbox, Tag, ShieldAlert, ShieldCheck, Reply, ReplyAll, Forward } from "@/components/icons";
+import { Trash2, Star, Mail, MailOpen, Archive, Inbox, Tag, ShieldAlert, ShieldCheck } from "@/components/icons";
 import { useEmailStore } from "@/stores/email-store";
 import { mailboxesInView } from "@/stores/email/routing";
 import { archiveInboxTarget } from "@/lib/archive-inbox";
@@ -41,9 +41,6 @@ interface EmailHoverActionsProps {
   onDelete?: () => void;
   onArchive?: () => void;
   onSetTag?: (tagId: string | null) => void;
-  onReply?: () => void;
-  onReplyAll?: () => void;
-  onForward?: () => void;
   onMarkAsSpam?: () => void;
   // When the email lives in a junk folder (incl. the aggregate "All Junk" view)
   // the spam quick-action flips to "not spam".
@@ -171,9 +168,6 @@ export function EmailHoverActions({
   onDelete,
   onArchive,
   onSetTag,
-  onReply,
-  onReplyAll,
-  onForward,
   onMarkAsSpam,
   isInJunk = false,
   onUndoSpam,
@@ -224,14 +218,7 @@ export function EmailHoverActions({
   const hoverBackgroundClassName = backgroundClassName;
 
   if (isMobile) return null;
-  const replyActions = mountainView && !email.keywords?.$draft && !email.isScheduled
-    ? [
-        { id: 'reply', label: t('reply'), icon: Reply, run: onReply },
-        { id: 'reply-all', label: t('reply_all'), icon: ReplyAll, run: onReplyAll },
-        { id: 'forward', label: t('forward'), icon: Forward, run: onForward },
-      ].filter((entry) => entry.run)
-    : [];
-  if (hoverActions.length === 0 && replyActions.length === 0 && pluginActionCount === 0 && teamEntries.length === 0) return null;
+  if (hoverActions.length === 0 && pluginActionCount === 0 && teamEntries.length === 0) return null;
 
   const handleAction = (e: React.MouseEvent, action: HoverAction) => {
     e.stopPropagation();
@@ -264,28 +251,7 @@ export function EmailHoverActions({
     }
   };
 
-  const replyButtons = replyActions.map((entry) => {
-    const Icon = entry.icon;
-    return (
-      <button
-        key={entry.id}
-        type="button"
-        data-testid={`hover-action-${entry.id}`}
-        onClick={(e) => { e.stopPropagation(); e.preventDefault(); entry.run?.(); }}
-        onDoubleClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
-        title={entry.label}
-        aria-label={entry.label}
-        className={cn(
-          "transition-colors duration-100 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10 rounded-full hover:text-foreground",
-          pinToFirstLine && hoverActionsMode !== 'floating' ? "grid place-items-center h-full max-h-10 aspect-square" : "p-2",
-        )}
-      >
-        <Icon className="w-5 h-5" />
-      </button>
-    );
-  });
-
-  const hoverActionButtons = hoverActions.map((actionId) => {
+  const actionButtons = hoverActions.map((actionId) => {
     const config = ACTION_CONFIG[actionId];
     if (!config) return null;
     if (actionId === "spam" && !spamApplicable) return null;
@@ -342,7 +308,6 @@ export function EmailHoverActions({
       </button>
     );
   });
-  const actionButtons = [...replyButtons, ...hoverActionButtons];
   if (teamEntries.length > 0) {
     actionButtons.push(
       // Like the plugin buttons: in a narrow row the row's menu has them.

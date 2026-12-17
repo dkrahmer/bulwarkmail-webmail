@@ -510,10 +510,6 @@ interface ThreadListItemProps {
   onMarkAsRead?: (email: Email, read: boolean, conversation?: Email[]) => void;
   onDelete?: (email: Email, conversation?: Email[]) => void;
   onArchive?: (email: Email, conversation?: Email[]) => void;
-  /** Mountain View row buttons: reply to or forward the row's newest message. */
-  onReply?: (email: Email) => void;
-  onReplyAll?: (email: Email) => void;
-  onForward?: (email: Email) => void;
   onSetTag?: (emailId: string, tagId: string | null, emailKey?: string, conversation?: Email[]) => void;
   onMarkAsSpam?: (email: Email, conversation?: Email[]) => void;
   onUndoSpam?: (email: Email, conversation?: Email[]) => void;
@@ -541,9 +537,6 @@ interface SingleEmailItemProps {
   onMarkAsRead?: (read: boolean) => void;
   onDelete?: () => void;
   onArchive?: () => void;
-  onReply?: () => void;
-  onReplyAll?: () => void;
-  onForward?: () => void;
   onSetTag?: (tagId: string | null) => void;
   onMarkAsSpam?: () => void;
   onUndoSpam?: () => void;
@@ -559,7 +552,7 @@ function DraftMarker({ label }: { label: string }) {
 }
 
 const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
-  function SingleEmailItem({ email, selected, rowSelectMode = false, onClick, onTick, onDoubleClick, onPrefetch, onContextMenu, showPreview: showPreviewProp, rowTint, onToggleStar, onMarkAsRead, onDelete, onArchive, onReply, onReplyAll, onForward, onSetTag, onMarkAsSpam, onUndoSpam, onOpenAttachment, loadAttachments, listFolder, hasReplyDraft = false }, ref) {
+  function SingleEmailItem({ email, selected, rowSelectMode = false, onClick, onTick, onDoubleClick, onPrefetch, onContextMenu, showPreview: showPreviewProp, rowTint, onToggleStar, onMarkAsRead, onDelete, onArchive, onSetTag, onMarkAsSpam, onUndoSpam, onOpenAttachment, loadAttachments, listFolder, hasReplyDraft = false }, ref) {
     const { viewer: t, batch: tBatch, hover: tHover, list: tStatus } = useRowTranslators()!;
     const tUnknown = t('unknown_sender');
     const tNoSubject = t('no_subject');
@@ -1108,9 +1101,6 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
             onMarkAsRead={onMarkAsRead}
             onDelete={onDelete}
             onArchive={onArchive}
-            onReply={onReply}
-            onReplyAll={onReplyAll}
-            onForward={onForward}
             onSetTag={onSetTag}
             onMarkAsSpam={onMarkAsSpam}
             onUndoSpam={onUndoSpam}
@@ -1139,7 +1129,7 @@ const ThreadListItemRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
     // afresh for another one (see useRowSlots).
     if (thread.emailCount !== 1) return <ConversationRow key={thread.threadKey} {...props} ref={ref} />;
     const { latestEmail } = thread;
-    const { onEmailSelect, onTick, onEmailDoubleClick, onPrefetch, onToggleStar, onMarkAsRead, onDelete, onArchive, onReply, onReplyAll, onForward, onSetTag, onMarkAsSpam, onUndoSpam, onOpenAttachment } = props;
+    const { onEmailSelect, onTick, onEmailDoubleClick, onPrefetch, onToggleStar, onMarkAsRead, onDelete, onArchive, onSetTag, onMarkAsSpam, onUndoSpam, onOpenAttachment } = props;
     return (
       <SingleEmailItem
         ref={ref}
@@ -1157,9 +1147,6 @@ const ThreadListItemRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
         onMarkAsRead={onMarkAsRead ? (read) => onMarkAsRead(latestEmail, read) : undefined}
         onDelete={onDelete ? () => onDelete(latestEmail) : undefined}
         onArchive={onArchive ? () => onArchive(latestEmail) : undefined}
-        onReply={onReply ? () => onReply(latestEmail) : undefined}
-        onReplyAll={onReplyAll ? () => onReplyAll(latestEmail) : undefined}
-        onForward={onForward ? () => onForward(latestEmail) : undefined}
         onSetTag={onSetTag ? (color) => onSetTag(latestEmail.id, color, emailKeyFor(latestEmail)) : undefined}
         onMarkAsSpam={onMarkAsSpam ? () => onMarkAsSpam(latestEmail) : undefined}
         onUndoSpam={onUndoSpam ? () => onUndoSpam(latestEmail) : undefined}
@@ -1195,9 +1182,6 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
     onMarkAsRead,
     onDelete,
     onArchive,
-    onReply,
-    onReplyAll,
-    onForward,
     onSetTag,
     onMarkAsSpam,
     onUndoSpam,
@@ -1891,9 +1875,6 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
               onMarkAsRead={onMarkAsRead ? (read) => onMarkAsRead(latestEmail, read, thread.emails) : undefined}
               onDelete={onDelete ? () => onDelete(latestEmail, thread.emails) : undefined}
               onArchive={onArchive ? () => onArchive(latestEmail, thread.emails) : undefined}
-              onReply={onReply ? () => onReply(latestEmail) : undefined}
-              onReplyAll={onReplyAll ? () => onReplyAll(latestEmail) : undefined}
-              onForward={onForward ? () => onForward(latestEmail) : undefined}
               tagIds={tagIds}
               onSetTag={onSetTag ? (color) => onSetTag(latestEmail.id, color, emailKeyFor(latestEmail), thread.emails) : undefined}
               onMarkAsSpam={onMarkAsSpam ? () => onMarkAsSpam(latestEmail, thread.emails) : undefined}

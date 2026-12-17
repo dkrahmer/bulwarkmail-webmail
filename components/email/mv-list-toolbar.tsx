@@ -16,7 +16,7 @@ import {
   Tag,
   Trash2,
   RefreshCw,
-  Plus, CheckCheck, TrashX, FishHook,
+  Plus, CheckCheck, TrashX, FishHook, Reply, ReplyAll, Forward,
 } from "@/components/icons";
 import { spamApplicableIn } from "@/lib/spam-applicable";
 import { usePhishingReport } from "@/hooks/use-phishing-report";
@@ -34,6 +34,7 @@ import { removalFolder, canRemoveFromFolder } from "@/stores/email/moves";
 import { restoreBatchesFor, restoreBatchesForSelection } from "@/stores/email/restore-points";
 import { ruleSelection } from "@/stores/email/row-where";
 import { type CrossAccountMoveReceipt } from "@/stores/email/types";
+import type { Email } from "@/lib/jmap/types";
 import { useRemoveFromFolder } from "@/hooks/use-remove-from-folder";
 import { confirmMailRemoval } from "@/lib/mail-removal-confirm";
 import { markSelectionReadWithUndo, runBatchEmailAction, setSelectionTagWithUndo, toastWithUndo, undoLabels, undoMoveAction } from "@/lib/email-action-toast";
@@ -71,6 +72,10 @@ interface MvListToolbarProps {
   onCreateFolder?: () => void;
   /** Scheduled view: only the per-message scheduling actions make sense. */
   disabled?: boolean;
+  /** Reply to the newest message of the selected conversation. */
+  onReply?: (email: Email) => void;
+  onReplyAll?: (email: Email) => void;
+  onForward?: (email: Email) => void;
 }
 
 function ToolbarButton({
@@ -123,6 +128,9 @@ export function MvListToolbar({
   onEmptyFolder,
   onCreateFolder,
   disabled = false,
+  onReply,
+  onReplyAll,
+  onForward,
 }: MvListToolbarProps) {
   const t = useTranslations("email_list");
   const tBatch = useTranslations("email_list.batch_actions");
@@ -274,6 +282,14 @@ export function MvListToolbar({
   // The selection as the list's bar counts it: conversations when it shows
   // them, for the toasts of every batch action here (mail-18).
   const selectionRows = selectionRowCount(selectedEmails, selectionCount, disableThreading);
+  // One selected conversation: reply to or forward its newest message, as the
+  // row menu does. Several ticked conversations have no one message to answer.
+  const replyTarget = (() => {
+    if (disabled || selectionRows !== 1 || selectedEmails.length === 0) return null;
+    const newest = selectedEmails.reduce((latest, email) =>
+      new Date(email.receivedAt).getTime() > new Date(latest.receivedAt).getTime() ? email : latest);
+    return newest.keywords?.$draft || newest.isScheduled ? null : newest;
+  })();
   // "Remove from this folder" (#615), when every selected message is also in
   // another folder.
   const removeFromFolder = useRemoveFromFolder();
@@ -457,6 +473,32 @@ export function MvListToolbar({
       {hasSelection && !disabled && (
         <>
           <div className="w-px h-6 bg-border mx-1 shrink-0" />
+          {replyTarget && (onReply || onReplyAll || onForward) && (
+            <>
+              {onReply && (
+                <ToolbarButton
+                  icon={Reply}
+                  label={tMenu("reply")}
+                  onClick={() => onReply(replyTarget)}
+                />
+              )}
+              {onReplyAll && (
+                <ToolbarButton
+                  icon={ReplyAll}
+                  label={tMenu("reply_all")}
+                  onClick={() => onReplyAll(replyTarget)}
+                />
+              )}
+              {onForward && (
+                <ToolbarButton
+                  icon={Forward}
+                  label={tMenu("forward")}
+                  onClick={() => onForward(replyTarget)}
+                />
+              )}
+              <div className="w-px h-6 bg-border mx-1 shrink-0" />
+            </>
+          )}
           {archiveActionEnabled && (
             <ToolbarButton
               icon={Archive}

@@ -1109,9 +1109,6 @@ export function EmailList({
     onMarkAsRead,
     onDelete,
     onArchive,
-    onReply,
-    onReplyAll,
-    onForward,
     onSetTag,
     onMarkAsSpam,
     onUndoSpam,
@@ -1290,9 +1287,6 @@ export function EmailList({
           onMarkAsRead={rowHandlers.onMarkAsRead}
           onDelete={rowHandlers.onDelete}
           onArchive={rowHandlers.onArchive}
-          onReply={rowHandlers.onReply}
-          onReplyAll={rowHandlers.onReplyAll}
-          onForward={rowHandlers.onForward}
           onSetTag={rowHandlers.onSetTag}
           onMarkAsSpam={rowHandlers.onMarkAsSpam}
           onUndoSpam={rowHandlers.onUndoSpam}
