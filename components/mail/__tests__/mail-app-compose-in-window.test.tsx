@@ -17,7 +17,7 @@ import { useToastStore } from '@/stores/toast-store';
 
 // "Always write messages in a new window" in the desktop app: a composer that would open
 // in the main window opens in a window of its own, and the main window shows none.
-// Double-click mode in a browser does the same for replies and forwards.
+// Double-click mode in a browser does the same for replies, forwards and new messages.
 
 const routing = vi.hoisted(() => ({
   on: true,
@@ -29,6 +29,7 @@ const routing = vi.hoisted(() => ({
 vi.mock('@/lib/popout/compose-in-window', () => ({
   composeInWindowHere: () => routing.on,
   replyComposerInWindowHere: ({ windowMode }: { windowMode: boolean }) => routing.on || (routing.windowMode && windowMode),
+  newMessageComposerInWindowHere: ({ windowMode }: { windowMode: boolean }) => !routing.on && routing.windowMode && windowMode,
   openComposerInWindow: (payload: ComposePopoutPayload, { notShown }: { notShown: () => void }) => {
     if (!routing.on) return false;
     routing.calls.push({ payload, notShown });
@@ -206,6 +207,16 @@ describe('always write messages in a new window', () => {
     expect(screen.getByText('message viewer')).toBeTruthy();
   });
 
+  it('Compose from the keyboard opens in its window', async () => {
+    render(<MailApp />);
+    await showsMail();
+    fireEvent.keyDown(document, { key: 'c' });
+    await waitFor(() => expect(routing.calls).toHaveLength(1));
+    expect(routing.calls[0].payload.mode).toBe('compose');
+    await settle();
+    expect(screen.queryByLabelText('stub subject')).toBeNull();
+  });
+
   it('a reply takes the message it answers along', async () => {
     render(<MailApp />);
     await showsMail();
@@ -270,7 +281,7 @@ describe('always write messages in a new window', () => {
   });
 });
 
-describe('replies and forwards in a window when double-click opens one', () => {
+describe('composer actions in a window when double-click opens one', () => {
   beforeEach(() => {
     routing.on = false;
     routing.windowMode = true;
@@ -303,31 +314,43 @@ describe('replies and forwards in a window when double-click opens one', () => {
     await openWithKey('f', 'forward');
   });
 
-  it('keeps the composer in the main window when the browser blocks the window', async () => {
+  it('Compose opens a composer window', async () => {
+    render(<MailApp />);
+    await showsMail();
+    fireEvent.keyDown(document, { key: 'c' });
+    await waitFor(() => expect(routing.direct).toHaveLength(1));
+    const { payload } = routing.direct[0];
+    expect(payload?.mode).toBe('compose');
+    expect(payload?.sourceEmailId).toBeUndefined();
+    await settle();
+    expect(screen.queryByLabelText('stub subject')).toBeNull();
+  });
+
+  it.each(['r', 'c'])('keeps the composer in the main window when the browser blocks the window (%s)', async (key) => {
     routing.popout = 'blocked';
     render(<MailApp />);
     await showsMail();
-    fireEvent.keyDown(document, { key: 'r' });
+    fireEvent.keyDown(document, { key });
     expect(await screen.findByLabelText('stub subject')).toBeTruthy();
     await waitFor(() => expect(useToastStore.getState().toasts.some((toast) => toast.title === 'pwaWindows.popup_blocked')).toBe(true));
   });
 
-  it('keeps the composer in the main window when the window never shows it', async () => {
+  it.each(['r', 'c'])('keeps the composer in the main window when the window never shows it (%s)', async (key) => {
     routing.popout = 'fails';
     render(<MailApp />);
     await showsMail();
-    fireEvent.keyDown(document, { key: 'r' });
+    fireEvent.keyDown(document, { key });
     await waitFor(() => expect(routing.direct).toHaveLength(1));
     expect(await screen.findByLabelText('stub subject')).toBeTruthy();
     expect(routing.direct[0].cancel).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(useToastStore.getState().toasts.some((toast) => toast.title === 'pwaWindows.window_not_ready')).toBe(true));
   });
 
-  it('stays in the main window outside window mode', async () => {
+  it.each(['r', 'c'])('stays in the main window outside window mode (%s)', async (key) => {
     useSettingsStore.setState({ messageDoubleClick: 'reading-pane' } as never);
     render(<MailApp />);
     await showsMail();
-    fireEvent.keyDown(document, { key: 'r' });
+    fireEvent.keyDown(document, { key });
     expect(await screen.findByLabelText('stub subject')).toBeTruthy();
     expect(routing.direct).toHaveLength(0);
   });

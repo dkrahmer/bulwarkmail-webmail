@@ -24,7 +24,7 @@ vi.mock('../support', () => ({
   composerPopoutsAvailable: () => windows.browserPopouts,
 }));
 
-const { composeInWindowHere, openComposerInWindow, replyComposerInWindowHere } = await import('../compose-in-window');
+const { composeInWindowHere, openComposerInWindow, replyComposerInWindowHere, newMessageComposerInWindowHere } = await import('../compose-in-window');
 
 function desktop(policy?: PolicyEntry<'ComposeInNewWindow'>) {
   const snapshot = { ...DEFAULT_POLICY_SNAPSHOT, ...(policy ? { ComposeInNewWindow: policy } : {}) } as PolicySnapshot;
@@ -122,6 +122,31 @@ describe('replies and forwards in a window in double-click mode', () => {
   it('the desktop app setting still sends replies to a window without window mode', () => {
     desktop(FORCED_ON);
     expect(replyComposerInWindowHere({ windowMode: false, embedded: false, isMobile: false })).toBe(true);
+  });
+});
+
+describe('new messages in a window in double-click mode', () => {
+  it('opens in a browser window when window mode is on', () => {
+    windows.browserPopouts = true;
+    expect(newMessageComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(true);
+  });
+
+  it('stays here without window mode, in embedded tabs, on phones, or when windows are unavailable', () => {
+    windows.browserPopouts = true;
+    expect(newMessageComposerInWindowHere({ windowMode: false, embedded: false, isMobile: false })).toBe(false);
+    expect(newMessageComposerInWindowHere({ windowMode: true, embedded: true, isMobile: false })).toBe(false);
+    expect(newMessageComposerInWindowHere({ windowMode: true, embedded: false, isMobile: true })).toBe(false);
+    windows.browserPopouts = false;
+    expect(newMessageComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(false);
+  });
+
+  it('keeps the desktop app and the demo on their existing paths', () => {
+    windows.browserPopouts = true;
+    desktop(FORCED_ON);
+    expect(newMessageComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(false);
+    window.bulwarkDesktop = undefined;
+    useAuthStore.setState({ isDemoMode: true } as never);
+    expect(newMessageComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(false);
   });
 });
 

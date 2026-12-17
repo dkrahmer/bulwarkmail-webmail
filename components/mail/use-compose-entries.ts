@@ -35,7 +35,7 @@ import { pendingHandoffs, subscribeHandoff, takeHandoff, type Handoff } from "@/
 import { INTERNAL_MAILTO_EVENT, type ParsedMailto } from "@/lib/protocol-handlers/mailto";
 import { mailtoComposerDraft } from "./mailto-draft";
 import { openComposerWindow, type ComposerWindow } from "@/lib/popout/open";
-import { replyComposerInWindowHere } from "@/lib/popout/compose-in-window";
+import { newMessageComposerInWindowHere, replyComposerInWindowHere } from "@/lib/popout/compose-in-window";
 import type { ComposePopoutPayload } from "@/lib/popout/compose-payload";
 import { answerWhenComposerOpens, onReturnedComposer, takeReturnedComposer } from "@/lib/popout/return-to-main";
 import { emailHooks } from "@/lib/plugin-hooks";
@@ -110,7 +110,7 @@ interface UseComposeEntriesOptions extends Pick<ComposerSession,
   /** The folders of the login browsed (see viewMailboxes in the mail page). */
   viewMailboxes: Mailbox[];
   viewingAccountId: string | null;
-  /** Double-click open-in-window mode: replies and forwards use a composer window too. */
+  /** Double-click open-in-window mode: replies, forwards and new messages use a composer window too. */
   windowDoubleClick: boolean;
 }
 
@@ -136,7 +136,8 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     selectEmail: state.selectEmail, clearSelection: state.clearSelection,
   })));
   const { switchAccount } = useAuthStore(useShallow((state) => ({ switchAccount: state.switchAccount })));
-  const replyPopout = replyComposerInWindowHere({ windowMode: windowDoubleClick, embedded: isEmbedded, isMobile });
+  const composerPopout = replyComposerInWindowHere({ windowMode: windowDoubleClick, embedded: isEmbedded, isMobile });
+  const newMessagePopout = newMessageComposerInWindowHere({ windowMode: windowDoubleClick, embedded: isEmbedded, isMobile });
 
   // onBeforeCompose, in front of every way the composer opens. `open` runs
   // once plugins agreed (straight away when none listens); a plugin's
@@ -516,11 +517,54 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
 
   // A new message, from every Compose and New message there is.
   const handleCompose = async (onOpen?: () => void) => {
+    const composerWasOpen = showComposer;
+    // Reserve the window in the click, before any await, so a browser pop-up
+    // blocker still lets it open. If a composer is open, wait for its close
+    // prompt first.
+    const reservation: { target: ComposerWindow | null; blocked: boolean } = { target: null, blocked: false };
+    const reserve = () => {
+      if (!newMessagePopout || reservation.target || reservation.blocked) return;
+      reservation.target = openComposerWindow(activeAccountId ?? useAuthStore.getState().activeAccountId);
+      if (!reservation.target) {
+        reservation.blocked = true;
+        toast.error(t('pwaWindows.popup_blocked'));
+      }
+    };
+    if (!composerWasOpen) reserve();
     await closeOpenComposer();
-    await withComposeGate('compose', {}, () => {
+    reserve();
+    const openInline = (prefill: ComposePrefill | null) => {
+      if (reservation.target || reservation.blocked) composerStaysHereRef.current = true;
+      setComposerPrefill(prefill);
       openFreshComposer('compose');
       onOpen?.();
-    });
+    };
+    try {
+      const gate = await runComposeGate('compose', {});
+      if (!gate) { reservation.target?.cancel(); return; }
+      if (reservation.target) {
+        const opened = reservation.target;
+        const payload: ComposePopoutPayload = {
+          mode: 'compose',
+          prefill: gate.prefill,
+          composeFromAccountEmail: composeFromAccountEmail(),
+        };
+        void opened.handOver(payload).then((shown) => {
+          if (shown) {
+            onOpen?.();
+            return;
+          }
+          opened.cancel();
+          toast.error(t('pwaWindows.window_not_ready'));
+          openInline(gate.prefill);
+        });
+        return;
+      }
+      openInline(gate.prefill);
+    } catch (error) {
+      reservation.target?.cancel();
+      throw error;
+    }
   };
 
   // The Trash of the folders on screen: a draft thrown away there keeps $draft (#1950).
@@ -587,7 +631,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     // prompt first.
     const reservation: { target: ComposerWindow | null; blocked: boolean } = { target: null, blocked: false };
     const reserve = () => {
-      if (!replyPopout || reservation.target || reservation.blocked) return;
+      if (!composerPopout || reservation.target || reservation.blocked) return;
       reservation.target = openComposerWindow(activeAccountId ?? useAuthStore.getState().activeAccountId);
       if (!reservation.target) {
         reservation.blocked = true;
