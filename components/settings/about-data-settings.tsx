@@ -23,6 +23,7 @@ import { isDesktopApp } from '@/lib/desktop/bridge';
 import { IS_LITE } from '@/lib/lite';
 import { useSettingsMetadataSyncStore } from '@/stores/settings-metadata-sync';
 import { DesktopUpdateSettings } from './desktop-update-settings';
+import { CUSTOM_BUILD_LABEL } from '@/lib/custom-build';
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "0.0.0";
 const GIT_COMMIT = process.env.NEXT_PUBLIC_GIT_COMMIT || "unknown";
@@ -118,7 +119,7 @@ export function AboutFooter({ showVersion = true }: { showVersion?: boolean }) {
             <p className="text-[0.6875rem] text-muted-foreground truncate">
               {showVersion ? (
                 <>
-                  v{APP_VERSION} <span className="text-muted-foreground">({GIT_COMMIT})</span>
+                  v{APP_VERSION} <span className="text-muted-foreground">({CUSTOM_BUILD_LABEL}, {GIT_COMMIT})</span>
                   <VersionUpdateTag />
                 </>
               ) : "\u200b"}

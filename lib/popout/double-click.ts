@@ -16,3 +16,15 @@ export function doubleClickOpensWindow(opts: {
   if (!opts.canOpenWindow || opts.isMobile) return false;
   return opts.desktopApp ? opts.desktopOpenOnDoubleClick : opts.messageDoubleClick === 'new-window';
 }
+
+/**
+ * Whether a single click on a message row opens it in the reading pane.
+ * When double-click is set to open a new window (and the row is not in an
+ * embedded Pro tab), single-click opening is off: only double-click acts.
+ */
+export function singleClickOpensMessage(opts: {
+  windowDoubleClick: boolean;
+  embedded: boolean;
+}): boolean {
+  return opts.embedded || !opts.windowDoubleClick;
+}

@@ -78,6 +78,7 @@ describe('About card', () => {
       const { AboutFooter } = await import('../about-data-settings');
       const shown = render(<AboutFooter />);
       expect(shown.container.textContent).toContain('v9.8.7');
+      expect(shown.container.textContent).toContain('custom dkrahmer');
       shown.unmount();
 
       const hidden = render(<AboutFooter showVersion={false} />);

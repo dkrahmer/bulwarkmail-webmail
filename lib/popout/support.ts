@@ -1,8 +1,8 @@
 /**
- * Whether "Open in new window" is on offer: an installed app or the desktop
- * app, on a device with windows. In a browser tab, a tab does the same job
- * for a message, and the app behaves as it always has. A composer is the
- * exception: it moves to a window of its own from a tab too, as in Gmail.
+ * Whether "Open in new window" is on offer: a browser tab, an installed app
+ * or the desktop app, on a device with windows. A custom change for
+ * dkrahmer/bulwarkmail-webmail: messages can open in their own window from a
+ * browser tab too, not only from an installed or desktop app.
  */
 
 import { IS_LITE } from '@/lib/lite';
@@ -31,7 +31,6 @@ function hasFinePointer(): boolean {
 export function popoutsAvailable(): boolean {
   if (!windowsCanShareSessions()) return false;
   if (hasDesktopWindows()) return true;
-  if (!isStandaloneDisplayMode()) return false;
   // A home-screen app on a phone or tablet has no second window: window.open
   // leaves for the browser there.
   if ((window.navigator as Navigator & { standalone?: boolean }).standalone === true) return false;

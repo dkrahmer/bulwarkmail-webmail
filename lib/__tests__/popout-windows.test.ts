@@ -84,8 +84,13 @@ describe('popoutsAvailable', () => {
     return popoutsAvailable();
   }
 
-  it('is off in a browser tab: the app behaves as it always has', async () => {
+  it('is on in a browser tab on a computer, like the composer pop-out', async () => {
     stubDisplay({ standalone: false });
+    expect(await available()).toBe(true);
+  });
+
+  it('is off in a browser tab on a phone or tablet', async () => {
+    stubDisplay({ standalone: false, fine: false });
     expect(await available()).toBe(false);
   });
 
@@ -170,12 +175,12 @@ describe('composerPopoutsAvailable', () => {
     expect(await available()).toBe(false);
   });
 
-  it('lets the hook offer a composer its own window from a tab, and still not a message', async () => {
+  it('lets the hook offer a composer and a message their own window from a tab', async () => {
     stubDisplay({ standalone: false });
     const { renderHook } = await import('@testing-library/react');
     const { usePopoutsAvailable } = await import('@/hooks/use-popouts-available');
     expect(renderHook(() => usePopoutsAvailable()).result.current).toBe(true);
-    expect(renderHook(() => usePopoutsAvailable('message')).result.current).toBe(false);
+    expect(renderHook(() => usePopoutsAvailable('message')).result.current).toBe(true);
   }, 60_000);
 });
 

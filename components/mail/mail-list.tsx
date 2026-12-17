@@ -17,6 +17,7 @@ import { type LoadListAttachments } from "@/lib/list-attachments";
 import { type ComposerMode } from "@/components/mail/use-composer-session";
 import { type ComposerDraftData } from "@/components/email/email-composer";
 import { type useTranslations } from "next-intl";
+import { singleClickOpensMessage } from "@/lib/popout/double-click";
 
 export interface MailListProps {
   activeAccountId: string | null;
@@ -150,10 +151,12 @@ export function renderMailList({
         // A click (or Enter) on a draft opens it in the composer, as
         // Gmail and Outlook do (compose-p2-8). j/k still read it.
         // Mountain View and Scheduled keep their own ways.
-        onEmailSelect={!mvShell && !isScheduledView && !isEmbedded ? (email) => {
-          if (email.keywords?.$draft) void handleEditDraft(email).catch(reportDraftOpenFailure);
-          else void handleEmailSelect(email);
-        } : handleEmailSelect}
+        onEmailSelect={singleClickOpensMessage({ windowDoubleClick, embedded: isEmbedded })
+          ? (!mvShell && !isScheduledView && !isEmbedded ? (email) => {
+            if (email.keywords?.$draft) void handleEditDraft(email).catch(reportDraftOpenFailure);
+            else void handleEmailSelect(email);
+          } : handleEmailSelect)
+          : undefined}
         onOpenSearchResult={handleEmailSelect}
         onEmailPrefetch={handleEmailPrefetch}
         onEmailDoubleClick={!isEmbedded ? (windowDoubleClick ? (email) => {

@@ -20,6 +20,7 @@ import { apiFetch } from '@/lib/browser-navigation';
 import type { UpdateStatus, UpdateSeverity } from '@/lib/version-check/types';
 import { useAdminNavText } from '@/components/admin/admin-nav-text';
 import { timeAgo } from './time-text';
+import { CUSTOM_BUILD_LABEL } from '@/lib/custom-build';
 
 interface VersionAdminStatus {
   current: string;
@@ -142,7 +143,7 @@ export function VersionPage() {
             <Badge tone={chip.tone} icon={<ChipIcon className="h-3 w-3" />}>{chip.label}</Badge>
           </SettingItem>
           <SettingItem label="Running" description={data.build !== 'unknown' ? `Build ${data.build}` : undefined}>
-            <span className="text-sm font-mono text-foreground">{data.current}</span>
+            <span className="text-sm font-mono text-foreground">{data.current} ({CUSTOM_BUILD_LABEL})</span>
           </SettingItem>
           {newer && (
             <SettingItem label="Latest release">
