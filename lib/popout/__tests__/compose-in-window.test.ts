@@ -8,6 +8,7 @@ const windows = vi.hoisted(() => ({
   open: vi.fn(),
   handOver: vi.fn(async () => true),
   cancel: vi.fn(),
+  browserPopouts: false,
 }));
 
 vi.mock('../open', () => ({
@@ -20,9 +21,10 @@ vi.mock('../open', () => ({
 vi.mock('../support', () => ({
   hasDesktopWindows: () => !!window.bulwarkDesktop?.windows,
   popoutsAvailable: () => !!window.bulwarkDesktop?.windows,
+  composerPopoutsAvailable: () => windows.browserPopouts,
 }));
 
-const { composeInWindowHere, openComposerInWindow } = await import('../compose-in-window');
+const { composeInWindowHere, openComposerInWindow, replyComposerInWindowHere } = await import('../compose-in-window');
 
 function desktop(policy?: PolicyEntry<'ComposeInNewWindow'>) {
   const snapshot = { ...DEFAULT_POLICY_SNAPSHOT, ...(policy ? { ComposeInNewWindow: policy } : {}) } as PolicySnapshot;
@@ -41,6 +43,7 @@ const RECOMMENDED_ON = { value: true, source: 'recommended-machine', locked: fal
 
 beforeEach(() => {
   localStorage.clear();
+  windows.browserPopouts = false;
   resetDesktopPrefsCache();
   useAuthStore.setState({ isDemoMode: false, activeAccountId: 'login-a' } as never);
 });
@@ -93,6 +96,32 @@ describe('always write messages in a new window', () => {
     desktop(FORCED_ON);
     useAuthStore.setState({ isDemoMode: true } as never);
     expect(composeInWindowHere()).toBe(false);
+  });
+});
+
+describe('replies and forwards in a window in double-click mode', () => {
+  it('opens in a window when window mode is on and composer windows are available', () => {
+    windows.browserPopouts = true;
+    expect(replyComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(true);
+  });
+
+  it('stays here without window mode, in embedded tabs, or on phones', () => {
+    windows.browserPopouts = true;
+    expect(replyComposerInWindowHere({ windowMode: false, embedded: false, isMobile: false })).toBe(false);
+    expect(replyComposerInWindowHere({ windowMode: true, embedded: true, isMobile: false })).toBe(false);
+    expect(replyComposerInWindowHere({ windowMode: true, embedded: false, isMobile: true })).toBe(false);
+  });
+
+  it('stays here when composer windows are not available or in the demo', () => {
+    expect(replyComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(false);
+    windows.browserPopouts = true;
+    useAuthStore.setState({ isDemoMode: true } as never);
+    expect(replyComposerInWindowHere({ windowMode: true, embedded: false, isMobile: false })).toBe(false);
+  });
+
+  it('the desktop app setting still sends replies to a window without window mode', () => {
+    desktop(FORCED_ON);
+    expect(replyComposerInWindowHere({ windowMode: false, embedded: false, isMobile: false })).toBe(true);
   });
 });
 

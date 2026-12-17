@@ -8,7 +8,7 @@ import { composeInWindowNow } from '@/lib/desktop/preferences';
 import { useAuthStore } from '@/stores/auth-store';
 import type { ComposePopoutPayload } from './compose-payload';
 import { openComposerWindow } from './open';
-import { hasDesktopWindows, popoutsAvailable } from './support';
+import { composerPopoutsAvailable, hasDesktopWindows, popoutsAvailable } from './support';
 import { isPopoutWindow } from './window-role';
 
 /** The setting is on, and this window can hand a composer to another. */
@@ -17,6 +17,24 @@ export function composeInWindowHere(): boolean {
   // The demo's client has no session a window could share.
   if (useAuthStore.getState().isDemoMode) return false;
   return composeInWindowNow();
+}
+
+/**
+ * Whether Reply, Reply all and Forward open in a composer window here. The
+ * desktop app's "Always write messages in a new window" setting still applies.
+ * Elsewhere, the Reading setting "Double-click a message: Open in a new
+ * window" puts replies and forwards in their own window too.
+ */
+export function replyComposerInWindowHere(opts: {
+  windowMode: boolean;
+  embedded: boolean;
+  isMobile: boolean;
+}): boolean {
+  if (composeInWindowHere()) return true;
+  if (!opts.windowMode || opts.embedded || opts.isMobile) return false;
+  if (!composerPopoutsAvailable() || isPopoutWindow()) return false;
+  if (useAuthStore.getState().isDemoMode) return false;
+  return true;
 }
 
 /**

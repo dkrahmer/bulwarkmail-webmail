@@ -11,7 +11,7 @@ import { useComposerSession } from "@/components/mail/use-composer-session";
 import { Email, Mailbox } from "@/lib/jmap/types";
 import { useAccountStore } from "@/stores/account-store";
 import { useEmailStore } from "@/stores/email-store";
-import { resolveEmailBlobContext, isAggregateListView, trashIdsInView } from "@/stores/email/routing";
+import { resolveEmailBlobContext, emailWriteSource, isAggregateListView, trashIdsInView } from "@/stores/email/routing";
 import { resolveSelectedEmails } from "@/stores/email/source-batches";
 import { resolveDraftSource, type DraftSource } from "@/lib/draft-source";
 import { toast } from "@/stores/toast-store";
@@ -22,6 +22,9 @@ import { hasDesktopWindows, popoutsAvailable } from "@/lib/popout/support";
 import { getDesktopBridge } from "@/lib/desktop/bridge";
 import { composerDataForEditAsNew, composerDataFromDraft, withReplyAllRecipients } from "@/lib/draft-composer-data";
 import { ownReplyAddresses } from "@/lib/reply-recipients";
+import { deliveryAddresses, resolveComposeAccountEmail } from "@/lib/reply-identity";
+import { getQuoteBodies } from "@/lib/email-composer-utils";
+import { phishingMarkedNow } from "@/hooks/use-phishing-report";
 import { emailKeyFor } from "@/lib/thread-utils";
 import { clientForLogin } from "@/lib/login-client";
 import { getDraftComposerBody } from '@/lib/email-body-selection';
@@ -31,10 +34,12 @@ import { consumePendingMailto, mailLinkAccountId, subscribeToPendingMailto } fro
 import { pendingHandoffs, subscribeHandoff, takeHandoff, type Handoff } from "@/lib/launch-handoff";
 import { INTERNAL_MAILTO_EVENT, type ParsedMailto } from "@/lib/protocol-handlers/mailto";
 import { mailtoComposerDraft } from "./mailto-draft";
-import { openComposerWindow } from "@/lib/popout/open";
+import { openComposerWindow, type ComposerWindow } from "@/lib/popout/open";
+import { replyComposerInWindowHere } from "@/lib/popout/compose-in-window";
+import type { ComposePopoutPayload } from "@/lib/popout/compose-payload";
 import { answerWhenComposerOpens, onReturnedComposer, takeReturnedComposer } from "@/lib/popout/return-to-main";
 import { emailHooks } from "@/lib/plugin-hooks";
-import type { ReplyContext } from "@/lib/plugin-types";
+import type { QuoteHeader, ReplyContext } from "@/lib/plugin-types";
 import { emailToReadView } from "@/lib/plugin-projection";
 import { composeOptionsFor, runBeforeCompose, type ComposePrefill, type ComposerOpenMode } from "@/lib/plugin-compose-gate";
 import { formatMailto } from "@/lib/protocol-handlers/mailto";
@@ -105,6 +110,8 @@ interface UseComposeEntriesOptions extends Pick<ComposerSession,
   /** The folders of the login browsed (see viewMailboxes in the mail page). */
   viewMailboxes: Mailbox[];
   viewingAccountId: string | null;
+  /** Double-click open-in-window mode: replies and forwards use a composer window too. */
+  windowDoubleClick: boolean;
 }
 
 /**
@@ -117,7 +124,7 @@ interface UseComposeEntriesOptions extends Pick<ComposerSession,
  */
 export function useComposeEntries(page: UseComposeEntriesOptions) {
   const {
-    activeAccountId, client, closeOpenComposer, composerRequestCloseRef, composerSessionId, composerSessionRef, composerStaysHereRef, conversationEmails, discardingDraftIdsRef, getMailtoProtocolAccounts, identities, isAuthenticated, isEmbedded, isMobile, isScheduledView, multiAccountIdentities, openFreshComposer, pendingDraft, pendingMailtoAccountChoice, proInterfaceActive, replyDraft, revealComposer, selectedEmail, selectedMailbox, setComposerInitialFiles, setComposerPrefill, setComposerQuoteHeader, setComposerSessionId, setHandedOffSource, setIsProtocolAccountSwitching, setPendingDraft, setPendingMailtoAccountChoice, setResumedReplySession, showComposer, suppressComposerStateSaveSessionRef, viewMailboxes, viewingAccountId,
+    activeAccountId, client, closeOpenComposer, composerRequestCloseRef, composerSessionId, composerSessionRef, composerStaysHereRef, conversationEmails, discardingDraftIdsRef, getMailtoProtocolAccounts, identities, isAuthenticated, isEmbedded, isMobile, isScheduledView, multiAccountIdentities, openFreshComposer, pendingDraft, pendingMailtoAccountChoice, proInterfaceActive, replyDraft, revealComposer, selectedEmail, selectedMailbox, setComposerInitialFiles, setComposerPrefill, setComposerQuoteHeader, setComposerSessionId, setHandedOffSource, setIsProtocolAccountSwitching, setPendingDraft, setPendingMailtoAccountChoice, setResumedReplySession, showComposer, suppressComposerStateSaveSessionRef, viewMailboxes, viewingAccountId, windowDoubleClick,
   } = page;
   const t = useTranslations();
   const tCommon = useTranslations('common');
@@ -129,31 +136,37 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     selectEmail: state.selectEmail, clearSelection: state.clearSelection,
   })));
   const { switchAccount } = useAuthStore(useShallow((state) => ({ switchAccount: state.switchAccount })));
+  const replyPopout = replyComposerInWindowHere({ windowMode: windowDoubleClick, embedded: isEmbedded, isMobile });
 
   // onBeforeCompose, in front of every way the composer opens. `open` runs
   // once plugins agreed (straight away when none listens); a plugin's
   // prefill goes to the composer through `composerPrefill`.
-  const withComposeGate = useCallback(async (
+  const runComposeGate = useCallback(async (
     mode: ComposerOpenMode,
     fields: Omit<NonNullable<Parameters<typeof composeOptionsFor>[1]>, 'ownEmails' | 'replyPrefix' | 'forwardPrefix'>,
-    open: () => void,
-  ): Promise<boolean> => {
-    if (emailHooks.onBeforeCompose.size === 0) {
-      setComposerPrefill(null);
-      open();
-      return true;
-    }
+  ): Promise<{ prefill: ComposePrefill | null } | null> => {
+    if (emailHooks.onBeforeCompose.size === 0) return { prefill: null };
     const prefill = await runBeforeCompose(composeOptionsFor(mode, {
       ...fields,
       ownEmails: identities.map((i) => i.email).filter((e): e is string => Boolean(e)),
       replyPrefix: t('email_composer.prefix.reply'),
       forwardPrefix: t('email_composer.prefix.forward'),
     }));
-    if (!prefill) return false;
-    setComposerPrefill(Object.keys(prefill).length > 0 ? prefill : null);
+    if (!prefill) return null;
+    return { prefill: Object.keys(prefill).length > 0 ? prefill : null };
+  }, [identities, t]);
+
+  const withComposeGate = useCallback(async (
+    mode: ComposerOpenMode,
+    fields: Omit<NonNullable<Parameters<typeof composeOptionsFor>[1]>, 'ownEmails' | 'replyPrefix' | 'forwardPrefix'>,
+    open: () => void,
+  ): Promise<boolean> => {
+    const gate = await runComposeGate(mode, fields);
+    if (!gate) return false;
+    setComposerPrefill(gate.prefill);
     open();
     return true;
-  }, [identities, t, setComposerPrefill]);
+  }, [runComposeGate, setComposerPrefill]);
 
   const applyMailtoDraft = useCallback((pending: DraftRequest, suppressOutgoingStash: boolean) => {
     if (suppressOutgoingStash) {
@@ -419,8 +432,8 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
   const prepareComposerQuoteHeader = useCallback(async (
     email: Email | null,
     mode: 'reply' | 'replyAll' | 'forward',
-  ) => {
-    if (!email) { setComposerQuoteHeader(null); return; }
+  ): Promise<QuoteHeader | null> => {
+    if (!email) { setComposerQuoteHeader(null); return null; }
     try {
       const replyTargets = (email.replyTo?.length
         ? email.replyTo
@@ -459,11 +472,47 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
         },
       });
       setComposerQuoteHeader(header);
+      return header;
     } catch (err) {
       console.warn('[quote-header] plugin transform failed; using default', err);
       setComposerQuoteHeader(null);
+      return null;
     }
   }, [tCommon, tQuote, tComposeWords, setComposerQuoteHeader]);
+
+  const composeFromAccountEmail = useCallback(() => resolveComposeAccountEmail(
+    useEmailStore.getState().mailboxes,
+    selectedMailbox,
+    useAccountStore.getState().getAccountById(viewingAccountId ?? activeAccountId ?? '')?.email,
+  ), [activeAccountId, selectedMailbox, viewingAccountId]);
+
+  const replyContextFor = useCallback((source: Email, mode: ReplyMode, quoteHeader: QuoteHeader | null): NonNullable<ComposePopoutPayload['replyTo']> => {
+    const sourceWrite = emailWriteSource(source, client);
+    return {
+      from: source.from,
+      replyToAddresses: source.replyTo,
+      to: source.to,
+      cc: source.cc,
+      bcc: source.bcc,
+      deliveredTo: deliveryAddresses(source.headers),
+      subject: source.subject,
+      phishingMarked: phishingMarkedNow(source),
+      ...getQuoteBodies(source),
+      receivedAt: source.receivedAt,
+      accountId: source.sourceClientAccountId ?? viewingAccountId ?? undefined,
+      sourceAccountId: source.sourceAccountId ?? (mode === 'forward' ? sourceWrite.accountId : undefined),
+      sourceClientAccountId: source.sourceClientAccountId ?? (mode === 'forward' ? sourceWrite.clientAccountId : undefined),
+      attachments: source.attachments,
+      messageId: source.messageId,
+      inReplyTo: source.inReplyTo,
+      references: source.references,
+      keywords: source.keywords,
+      headers: labelSourceHeaders(source.headers),
+      quoteHeaderHtml: quoteHeader?.html,
+      quoteHeaderText: quoteHeader?.text,
+      quoteWrapInBlockquote: quoteHeader?.wrapInBlockquote,
+    };
+  }, [client, viewingAccountId]);
 
   // A new message, from every Compose and New message there is.
   const handleCompose = async (onOpen?: () => void) => {
@@ -483,7 +532,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
   // for a message that isn't the open one (a row's menu, a conversation's
   // message), the drafts are read fresh. The message is opened first, so the
   // draft docks under it.
-  const resumeReplyDraft = async (open: Email | null, readFresh: boolean, mode: 'reply' | 'replyAll' = 'reply'): Promise<boolean> => {
+  const resumeReplyDraft = async (open: Email | null, readFresh: boolean, mode: 'reply' | 'replyAll' = 'reply', windowTarget: ComposerWindow | null = null): Promise<boolean> => {
     if (!client || !open || open.keywords?.$draft || isScheduledView) return false;
     let found = replyDraft?.emailId === open.id ? replyDraft : null;
     // A phone's conversation holds its drafts in full.
@@ -503,7 +552,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     if (!found || discardingDraftIdsRef.current.has(found.draft.id)) return false;
     const shown = useEmailStore.getState().selectedEmail;
     if (!shown || emailKeyFor(shown) !== emailKeyFor(open)) selectEmail(open);
-    await handleEditDraft(found.draft, found.source, { underMessage: true, replyAllTo: mode === 'replyAll' ? open : undefined });
+    await handleEditDraft(found.draft, found.source, { underMessage: true, replyAllTo: mode === 'replyAll' ? open : undefined, windowTarget, replySource: open });
     return true;
   };
 
@@ -530,29 +579,75 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     const composerWasOpen = showComposer;
     const openBefore = useEmailStore.getState().selectedEmail;
     const isOpenMessage = !!email && !!openBefore && emailKeyFor(openBefore) === emailKeyFor(email);
-    await closeOpenComposer();
     // Only a string is text to start with: a click event handed on by a
     // button skipped the reply draft (compose-p3-3).
     const text = typeof draftText === 'string' && draftText ? draftText : undefined;
-    if (mode !== 'forward' && !text && await resumeReplyDraft(email, composerWasOpen || !isOpenMessage, mode)) return;
-    let source = email;
-    if (email) {
-      const hooks = REPLY_HOOKS[mode];
-      source = await hooks.enrich(email);
-      const ok = await hooks.ask({
-        originalEmailId: email.id,
-        originalEmail: emailToReadView(email),
-        mode: hooks.pluginMode,
-      });
-      if (!ok) return;
-      selectEmail(source);
-      await prepareComposerQuoteHeader(source, mode);
-    } else {
-      setComposerQuoteHeader(null);
-    }
-    await withComposeGate(mode, { source, ...(text ? { body: text } : {}) }, () => {
+    // Reserve the window in the click, before any await, so a browser pop-up
+    // blocker still lets it open. If a composer is open, wait for its close
+    // prompt first.
+    let target: ComposerWindow | null = null;
+    let blocked = false;
+    const reserve = () => {
+      if (!replyPopout || target || blocked) return;
+      target = openComposerWindow(activeAccountId ?? useAuthStore.getState().activeAccountId);
+      if (!target) {
+        blocked = true;
+        toast.error(t('pwaWindows.popup_blocked'));
+      }
+    };
+    if (!composerWasOpen) reserve();
+    await closeOpenComposer();
+    reserve();
+    const openInline = (quoteHeader: QuoteHeader | null, prefill: ComposePrefill | null) => {
+      if (target || blocked) composerStaysHereRef.current = true;
+      setComposerQuoteHeader(quoteHeader);
+      setComposerPrefill(prefill);
       openFreshComposer(mode, { draftText: text });
-    });
+    };
+    try {
+      if (mode !== 'forward' && !text && await resumeReplyDraft(email, composerWasOpen || !isOpenMessage, mode, target)) return;
+      let source = email;
+      let quoteHeader: QuoteHeader | null = null;
+      if (email) {
+        const hooks = REPLY_HOOKS[mode];
+        source = await hooks.enrich(email);
+        const ok = await hooks.ask({
+          originalEmailId: email.id,
+          originalEmail: emailToReadView(email),
+          mode: hooks.pluginMode,
+        });
+        if (!ok) { target?.cancel(); return; }
+        selectEmail(source);
+        quoteHeader = await prepareComposerQuoteHeader(source, mode);
+      } else {
+        setComposerQuoteHeader(null);
+      }
+      const gate = await runComposeGate(mode, { source, ...(text ? { body: text } : {}) });
+      if (!gate) { target?.cancel(); return; }
+      if (target) {
+        const opened = target;
+        const payload: ComposePopoutPayload = {
+          mode,
+          replyTo: source ? replyContextFor(source, mode, quoteHeader) : undefined,
+          initialDraftText: text,
+          prefill: gate.prefill,
+          sourceEmailId: source?.id ?? null,
+          sourceEmailSource: source ? emailWriteSource(source, client) : null,
+          composeFromAccountEmail: composeFromAccountEmail(),
+        };
+        void opened.handOver(payload).then((shown) => {
+          if (shown) return;
+          opened.cancel();
+          toast.error(t('pwaWindows.window_not_ready'));
+          openInline(quoteHeader, gate.prefill);
+        });
+        return;
+      }
+      openInline(quoteHeader, gate.prefill);
+    } catch (error) {
+      target?.cancel();
+      throw error;
+    }
   };
   const handleReply = (draftText?: string, email: Email | null = selectedEmail) => openReplyComposer('reply', email, draftText);
   const handleReplyAll = (draftText?: string, email: Email | null = selectedEmail) => openReplyComposer('replyAll', email, draftText);
@@ -565,13 +660,13 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
    */
   // `underMessage`: a reply draft resumed from the message it answers docks
   // under that message, as a new reply does (compose-p2-6).
-  const handleEditDraft = async (email?: Email, source?: DraftSource, { underMessage = false, replyAllTo }: { underMessage?: boolean; replyAllTo?: Email } = {}) => {
-    if (!client) return;
+  const handleEditDraft = async (email?: Email, source?: DraftSource, { underMessage = false, replyAllTo, windowTarget, replySource }: { underMessage?: boolean; replyAllTo?: Email; windowTarget?: ComposerWindow | null; replySource?: Email } = {}) => {
+    if (!client) { windowTarget?.cancel(); return; }
     const draftCandidate = email && typeof email === 'object' && typeof email.id === 'string'
       ? email
       : selectedEmail;
     let draft = draftCandidate;
-    if (!draft) return;
+    if (!draft) { windowTarget?.cancel(); return; }
     await closeOpenComposer();
 
     // The login and account the draft lives in (resolveDraftSource). The
@@ -588,6 +683,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     const draftClient = clientForLogin(localAccountId, client);
     if (!draftClient) {
       toast.error(t('notifications.not_connected'));
+      windowTarget?.cancel();
       return;
     }
 
@@ -595,7 +691,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     // Fetch the full email so the composer gets all draft content.
     if (!draft.bodyValues) {
       const fullDraft = await draftClient.getEmail(draft.id, accountId);
-      if (!fullDraft) return;
+      if (!fullDraft) { windowTarget?.cancel(); return; }
       draft = { ...fullDraft, sourceClientAccountId: draft.sourceClientAccountId, sourceAccountId: draft.sourceAccountId };
     }
 
@@ -609,18 +705,15 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
       : identities;
 
     const draftRecipients = (list: typeof draft.to) => (list ?? []).map(a => a.email).filter(Boolean);
-    if (!(await withComposeGate('compose', {
+    const gate = await runComposeGate('compose', {
       to: draftRecipients(draft.to),
       cc: draftRecipients(draft.cc),
       subject: draft.subject && draft.subject !== t('email_composer.no_subject') ? draft.subject : '',
       body: bodyText,
-    }, () => {}))) return;
+    });
+    if (!gate) { windowTarget?.cancel(); return; }
 
-    // Increment session ID to force the composer to remount with fresh state,
-    // even if it was already open (e.g. right-clicking a draft while composing).
     const nextSession = composerSessionRef.current + 1;
-    setComposerSessionId(nextSession);
-    setResumedReplySession(underMessage ? nextSession : null);
     const opened = composerDataFromDraft(draft, {
       accountId,
       localAccountId,
@@ -628,14 +721,36 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
       noSubject: t('email_composer.no_subject'),
     });
     // Reply all on the message the draft answers: its other recipients join.
-    setPendingDraft(replyAllTo
+    const openedWithReplyAll = replyAllTo
       ? withReplyAllRecipients(opened, {
           from: replyAllTo.from ?? undefined,
           replyToAddresses: replyAllTo.replyTo ?? undefined,
           to: replyAllTo.to ?? undefined,
           cc: replyAllTo.cc ?? undefined,
         }, ownReplyAddresses(composerIdentities.map((i) => i.email), [draftClient.getUsername?.()]))
-      : opened);
+      : opened;
+    if (windowTarget) {
+      const payload: ComposePopoutPayload = {
+        mode: openedWithReplyAll.mode,
+        replyTo: openedWithReplyAll.replyTo,
+        initialData: openedWithReplyAll,
+        prefill: gate.prefill,
+        sourceEmailId: replySource?.id ?? null,
+        sourceEmailSource: replySource ? emailWriteSource(replySource, client) : null,
+        composeFromAccountEmail: composeFromAccountEmail(),
+      };
+      const shown = await windowTarget.handOver(payload);
+      if (shown) return;
+      windowTarget.cancel();
+      toast.error(t('pwaWindows.window_not_ready'));
+      composerStaysHereRef.current = true;
+    }
+    // Increment session ID to force the composer to remount with fresh state,
+    // even if it was already open (e.g. right-clicking a draft while composing).
+    setComposerSessionId(nextSession);
+    setResumedReplySession(underMessage ? nextSession : null);
+    setComposerPrefill(gate.prefill);
+    setPendingDraft(openedWithReplyAll);
     revealComposer('compose');
   };
 

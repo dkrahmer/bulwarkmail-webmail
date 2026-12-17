@@ -13,21 +13,53 @@ import { handOffDraft, handOffNewMessage } from '@/lib/launch-handoff';
 import { commitReturnedComposer, offerReturnedComposer, takeReturnedComposer } from '@/lib/popout/return-to-main';
 import { EmbeddedContext } from '@/hooks/use-is-embedded';
 import type { ComposePopoutPayload } from '@/lib/popout/compose-payload';
+import { useToastStore } from '@/stores/toast-store';
 
 // "Always write messages in a new window" in the desktop app: a composer that would open
 // in the main window opens in a window of its own, and the main window shows none.
+// Double-click mode in a browser does the same for replies and forwards.
 
 const routing = vi.hoisted(() => ({
   on: true,
+  windowMode: false,
+  popout: 'ok' as 'ok' | 'blocked' | 'fails',
   calls: [] as { payload: ComposePopoutPayload; notShown: () => void }[],
+  direct: [] as { payload: ComposePopoutPayload | null; cancel: ReturnType<typeof vi.fn>; handOver: (payload: ComposePopoutPayload) => Promise<boolean> }[],
 }));
 vi.mock('@/lib/popout/compose-in-window', () => ({
   composeInWindowHere: () => routing.on,
+  replyComposerInWindowHere: ({ windowMode }: { windowMode: boolean }) => routing.on || (routing.windowMode && windowMode),
   openComposerInWindow: (payload: ComposePopoutPayload, { notShown }: { notShown: () => void }) => {
     if (!routing.on) return false;
     routing.calls.push({ payload, notShown });
     return true;
   },
+}));
+vi.mock('@/lib/popout/open', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/popout/open')>();
+  return {
+    ...real,
+    openComposerWindow: () => {
+      if (routing.popout === 'blocked') return null;
+      const entry = {
+        payload: null as ComposePopoutPayload | null,
+        cancel: vi.fn(),
+        handOver: async (payload: ComposePopoutPayload) => {
+          entry.payload = payload;
+          if (routing.popout === 'fails') return false;
+          routing.calls.push({ payload, notShown: () => {} });
+          return true;
+        },
+      };
+      routing.direct.push(entry);
+      return entry;
+    },
+  };
+});
+const popouts = vi.hoisted(() => ({ windowMode: false, openEmail: vi.fn() }));
+vi.mock('@/hooks/use-popouts-available', () => ({
+  usePopoutsAvailable: () => false,
+  useOpenEmailInWindow: () => popouts.windowMode ? popouts.openEmail : null,
 }));
 
 const seen = vi.hoisted(() => ({ sourceEmailId: undefined as string | undefined }));
@@ -103,7 +135,12 @@ let markEmailKeyword: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   routing.on = true;
+  routing.windowMode = false;
+  routing.popout = 'ok';
   routing.calls = [];
+  routing.direct = [];
+  popouts.windowMode = false;
+  useToastStore.getState().clearToasts();
   seen.sourceEmailId = undefined;
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected network request')));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -230,5 +267,68 @@ describe('always write messages in a new window', () => {
     act(() => routing.calls[0].notShown());
     const tab = useProTabStore.getState().tabs.find((candidate) => candidate.kind === 'compose');
     expect(tab?.composeData?.initialData?.subject).toBe('Under Pro');
+  });
+});
+
+describe('replies and forwards in a window when double-click opens one', () => {
+  beforeEach(() => {
+    routing.on = false;
+    routing.windowMode = true;
+    popouts.windowMode = true;
+    useSettingsStore.setState({ messageDoubleClick: 'new-window' } as never);
+  });
+
+  const openWithKey = async (key: string, mode: string) => {
+    render(<MailApp />);
+    await showsMail();
+    fireEvent.keyDown(document, { key });
+    await waitFor(() => expect(routing.direct).toHaveLength(1));
+    const { payload } = routing.direct[0];
+    expect(payload?.mode).toBe(mode);
+    expect(payload?.sourceEmailId).toBe('b');
+    expect(payload?.replyTo?.subject).toBe('B');
+    await settle();
+    expect(screen.queryByLabelText('stub subject')).toBeNull();
+  };
+
+  it('Reply opens a composer window', async () => {
+    await openWithKey('r', 'reply');
+  });
+
+  it('Reply all opens a composer window', async () => {
+    await openWithKey('a', 'replyAll');
+  });
+
+  it('Forward opens a composer window', async () => {
+    await openWithKey('f', 'forward');
+  });
+
+  it('keeps the composer in the main window when the browser blocks the window', async () => {
+    routing.popout = 'blocked';
+    render(<MailApp />);
+    await showsMail();
+    fireEvent.keyDown(document, { key: 'r' });
+    expect(await screen.findByLabelText('stub subject')).toBeTruthy();
+    await waitFor(() => expect(useToastStore.getState().toasts.some((toast) => toast.title === 'pwaWindows.popup_blocked')).toBe(true));
+  });
+
+  it('keeps the composer in the main window when the window never shows it', async () => {
+    routing.popout = 'fails';
+    render(<MailApp />);
+    await showsMail();
+    fireEvent.keyDown(document, { key: 'r' });
+    await waitFor(() => expect(routing.direct).toHaveLength(1));
+    expect(await screen.findByLabelText('stub subject')).toBeTruthy();
+    expect(routing.direct[0].cancel).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(useToastStore.getState().toasts.some((toast) => toast.title === 'pwaWindows.window_not_ready')).toBe(true));
+  });
+
+  it('stays in the main window outside window mode', async () => {
+    useSettingsStore.setState({ messageDoubleClick: 'reading-pane' } as never);
+    render(<MailApp />);
+    await showsMail();
+    fireEvent.keyDown(document, { key: 'r' });
+    expect(await screen.findByLabelText('stub subject')).toBeTruthy();
+    expect(routing.direct).toHaveLength(0);
   });
 });
