@@ -63,6 +63,8 @@ export interface ProReplyContext {
   headers?: Record<string, string | string[]>;
   /** The original's From for a forward as attachment, whose `from` stays empty. */
   originalFrom?: { email?: string; name?: string }[];
+  /** The source's keywords: replies and forwards inherit its tags. */
+  keywords?: Record<string, boolean>;
 }
 
 export interface ProComposeTabData {
