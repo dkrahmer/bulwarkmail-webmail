@@ -585,13 +585,12 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     // Reserve the window in the click, before any await, so a browser pop-up
     // blocker still lets it open. If a composer is open, wait for its close
     // prompt first.
-    let target: ComposerWindow | null = null;
-    let blocked = false;
+    const reservation: { target: ComposerWindow | null; blocked: boolean } = { target: null, blocked: false };
     const reserve = () => {
-      if (!replyPopout || target || blocked) return;
-      target = openComposerWindow(activeAccountId ?? useAuthStore.getState().activeAccountId);
-      if (!target) {
-        blocked = true;
+      if (!replyPopout || reservation.target || reservation.blocked) return;
+      reservation.target = openComposerWindow(activeAccountId ?? useAuthStore.getState().activeAccountId);
+      if (!reservation.target) {
+        reservation.blocked = true;
         toast.error(t('pwaWindows.popup_blocked'));
       }
     };
@@ -599,13 +598,13 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
     await closeOpenComposer();
     reserve();
     const openInline = (quoteHeader: QuoteHeader | null, prefill: ComposePrefill | null) => {
-      if (target || blocked) composerStaysHereRef.current = true;
+      if (reservation.target || reservation.blocked) composerStaysHereRef.current = true;
       setComposerQuoteHeader(quoteHeader);
       setComposerPrefill(prefill);
       openFreshComposer(mode, { draftText: text });
     };
     try {
-      if (mode !== 'forward' && !text && await resumeReplyDraft(email, composerWasOpen || !isOpenMessage, mode, target)) return;
+      if (mode !== 'forward' && !text && await resumeReplyDraft(email, composerWasOpen || !isOpenMessage, mode, reservation.target)) return;
       let source = email;
       let quoteHeader: QuoteHeader | null = null;
       if (email) {
@@ -616,16 +615,16 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
           originalEmail: emailToReadView(email),
           mode: hooks.pluginMode,
         });
-        if (!ok) { target?.cancel(); return; }
+        if (!ok) { reservation.target?.cancel(); return; }
         selectEmail(source);
         quoteHeader = await prepareComposerQuoteHeader(source, mode);
       } else {
         setComposerQuoteHeader(null);
       }
       const gate = await runComposeGate(mode, { source, ...(text ? { body: text } : {}) });
-      if (!gate) { target?.cancel(); return; }
-      if (target) {
-        const opened = target;
+      if (!gate) { reservation.target?.cancel(); return; }
+      if (reservation.target) {
+        const opened = reservation.target;
         const payload: ComposePopoutPayload = {
           mode,
           replyTo: source ? replyContextFor(source, mode, quoteHeader) : undefined,
@@ -645,7 +644,7 @@ export function useComposeEntries(page: UseComposeEntriesOptions) {
       }
       openInline(quoteHeader, gate.prefill);
     } catch (error) {
-      target?.cancel();
+      reservation.target?.cancel();
       throw error;
     }
   };
