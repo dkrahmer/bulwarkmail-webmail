@@ -1,13 +1,11 @@
 /**
  * Quote collapsing for the email viewer (issue #480).
  *
- * When a reply carries the original message as a trailing quote, hide it by
- * default and inject a Gmail-style dots pill that toggles it. An explicit
- * quote container followed by other content starts expanded, with a manual
- * toggle, so interleaved replies stay visible on open; with "Always collapse
- * quoted text" (Settings > Reading) it starts folded too. Runs against
- * the live iframe DOM from the parent frame AFTER sanitization, so the
- * injected toggle is not subject to the sanitizer.
+ * Quoted text starts expanded, with a Gmail-style dots pill that lets the
+ * reader fold it. With "Always collapse quoted text" (Settings > Reading)
+ * the quoted original starts folded instead. Runs against the live iframe
+ * DOM from the parent frame AFTER sanitization, so the injected toggle is
+ * not subject to the sanitizer.
  *
  * The toggle works without any script: a checkbox inside a <label> holds the
  * state and an injected stylesheet hides the quote while it is unchecked.
@@ -216,8 +214,6 @@ interface FoundQuote {
   marker: Element;
   /** What the quote takes up: the container, or a separator and all that follows it. */
   range: HTMLElement[];
-  /** A container with the reply or a signature after it: the reader shows it open. */
-  startsExpanded: boolean;
 }
 
 /**
@@ -230,7 +226,6 @@ function findQuote(body: HTMLElement): FoundQuote | null {
   if (!marker) return null;
 
   let isSeparator = SEPARATOR_SELECTORS.some((sel) => marker.matches(sel));
-  let startsExpanded = false;
 
   // Never collapse the entire message down to just the toggle.
   if (!hasVisibleContent(body, marker, 'before')) return null;
@@ -238,11 +233,8 @@ function findQuote(body: HTMLElement): FoundQuote | null {
     if (onlyQuotesAfter(body, marker)) {
       // More quote follows: fold the whole run from here to the end.
       isSeparator = true;
-    } else if (CONTAINER_SELECTORS.some((sel) => marker.matches(sel))) {
-      // A reply or signature follows an explicit container. Keep everything
-      // visible on open, but let the user fold just that container.
-      startsExpanded = true;
-    } else {
+    } else if (!CONTAINER_SELECTORS.some((sel) => marker.matches(sel))) {
+      // A bare blockquote with content after it has a boundary less certain.
       return null;
     }
   }
@@ -250,16 +242,15 @@ function findQuote(body: HTMLElement): FoundQuote | null {
   return {
     marker,
     range: isSeparator ? collectSeparatorRange(body, marker) : [marker as HTMLElement],
-    startsExpanded,
   };
 }
 
 /**
- * Detect a quoted original in `doc` and add a "•••" toggle button. Trailing
- * quotes collapse by default; explicit containers followed by other content
- * start expanded and only fold on the user's click, unless `options.always`
- * folds them from the start. No-op when no marker is found, when the quote IS the whole message, or when a bare-blockquote
- * fallback has content after it and its boundary is less certain.
+ * Detect a quoted original in `doc` and add a "•••" toggle button. Quoted
+ * text starts expanded and only folds on the user's click, unless
+ * `options.always` folds it from the start. No-op when no marker is found,
+ * when the quote IS the whole message, or when a bare-blockquote fallback
+ * has content after it and its boundary is less certain.
  *
  * `onToggle` runs after each user toggle so the reader can resize its frame,
  * even when the document's scroll height is still pinned to the old viewport.
@@ -278,7 +269,7 @@ export function setupQuoteCollapse(
   const quote = findQuote(body);
   if (!quote) return false;
   const { marker, range: hidden } = quote;
-  const initiallyExpanded = quote.startsExpanded && !options.always;
+  const initiallyExpanded = !options.always;
 
   const toggle = doc.createElement('label');
   toggle.setAttribute(QUOTE_TOGGLE_ATTR, '');
@@ -343,14 +334,16 @@ const escapeAttr = (s: string) =>
  * script and survives sanitizePlainTextRenderedHtml (details/summary are
  * whitelisted there for exactly this markup).
  *
- * Collapsed: the last run of "&gt;"-prefixed lines (interior blank lines
- * included). Left visible: everything before it (reply + attribution line),
- * and a trailing "-- " signature block after it. No-op when real content
+ * Started expanded (`<details open>`), so the reader sees the full email.
+ * The last run of "&gt;"-prefixed lines (interior blank lines included) is
+ * wrapped: everything before it (reply + attribution line) and a trailing
+ * "-- " signature block after it stay visible. No-op when real content
  * follows the run (bottom-posted/interleaved reply), when there is no content
  * before it, or when there are no quote lines at all.
  *
- * With `options.always`, text after a run no longer keeps it open: every run
- * that has content before it is folded, each behind a toggle of its own.
+ * With `options.always`, the quote starts folded instead, and text after a
+ * run no longer keeps it open: every run that has content before it is
+ * folded, each behind a toggle of its own.
  */
 export function collapsePlainTextQuotes(
   safeHtml: string,
@@ -397,15 +390,16 @@ export function collapsePlainTextQuotes(
 
   // Same pill look as the HTML-path toggle button; list-style:none hides the
   // native disclosure triangle.
+  const open = !options.always;
   const summary =
-    `<summary title="${escapeAttr(labels.show)}" style="display:inline-block;` +
+    `<summary title="${escapeAttr(open ? labels.hide : labels.show)}" style="display:inline-block;` +
     'list-style:none;margin:4px 0;padding:3px 12px;border-radius:999px;' +
     'background:#e3e6ea;color:#3c4043;font-size:11px;line-height:1;' +
     `letter-spacing:2px;cursor:pointer;">•••</summary>`;
   const out: string[] = [];
   let pos = 0;
   for (const [start, end] of folded) {
-    out.push(...lines.slice(pos, start), `<details>${summary}${lines.slice(start, end + 1).join('\n')}</details>`);
+    out.push(...lines.slice(pos, start), `<details${open ? ' open' : ''}>${summary}${lines.slice(start, end + 1).join('\n')}</details>`);
     pos = end + 1;
   }
   const after = lines.slice(pos).join('\n');

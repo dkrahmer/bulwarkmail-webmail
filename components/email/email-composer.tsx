@@ -74,7 +74,7 @@ import { formatShortcutCombo } from "@/lib/shortcut-keys";
 import { sanitizeSignatureHtmlForDisplay, sanitizePluginBodyHtml } from "@/lib/email-sanitization";
 import { textToHtmlLines } from "@/lib/html-escape";
 import { buildReplySubject, buildForwardSubject } from "@/lib/subject-prefix";
-import { isEditableEventTarget } from "@/lib/keyboard";
+import { isEditableEventTarget, isKeyboardLayerOpen } from "@/lib/keyboard";
 import { isSingleKeyShortcutOff } from "@/lib/single-key-shortcuts";
 import { userTextEnd } from "@/components/email/reply-quote-collapse";
 import { attachmentBlobKey, attachmentIdentity, attachmentsFromDraft, attachmentsFromForward, draftAttachmentRefs, fitWithinTotal, type ComposerAttachment, type DraftAttachmentRef } from "@/components/email/composer-attachments";
@@ -4187,6 +4187,35 @@ export function EmailComposer({
       if (!e.repeat && composerClient?.hasDelayedSend()) openScheduleDialog();
     }
   };
+
+  // A fresh compose window with nothing typed yet closes on Escape even while
+  // the focus is still on the window itself (not inside the composer). The
+  // composer's own handler above covers keys inside it; this one covers keys
+  // that never reach it, and leaves dialogs, menus and popups to close first.
+  const ownWindowEscapeRef = useRef<((target: EventTarget | null) => boolean) | null>(null);
+  ownWindowEscapeRef.current = (target) => {
+    if (!uneditedRef.current || isSendingRef.current || isSavingAndClosing) return false;
+    if (showTemplatePicker || filesPicker || showSaveAsTemplate || showScheduleDialog || sendWarnings || showCloseDialog) return false;
+    if (maximized || isKeyboardLayerOpen()) return false;
+    if (autocomplete.activeField) return false;
+    if (target instanceof Element && target.closest('[data-recipient-chip]')) return false;
+    if (isRecipientMentionActive(editorRef.current)) return false;
+    if (editorRef.current && !editorRef.current.isDestroyed
+      && editorRef.current.view.dom.hasAttribute("data-format-painter")) return false;
+    if (proofreading.popup || proofreading.panel) return false;
+    return true;
+  };
+  useEffect(() => {
+    if (!ownWindow) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.defaultPrevented || !ownWindowEscapeRef.current?.(event.target)) return;
+      event.preventDefault();
+      handleClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [ownWindow, handleClose]);
 
   // The desktop app's Message menu while this composer is open: the same handlers as
   // its buttons and keys (lib/desktop/commands.ts). Nothing in a browser.

@@ -498,7 +498,7 @@ const PLAIN_TEXT_RENDERED_CONFIG = {
   // details/summary/title carry the script-less quote-collapse toggle emitted
   // by collapsePlainTextQuotes (lib/quote-collapse.ts).
   ALLOWED_TAGS: ['a', 'br', 'p', 'div', 'span', 'details', 'summary'],
-  ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'style', 'title'],
+  ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'style', 'title', 'open'],
   // DOMPurify URI-tests every attribute value not on its URI-safe list, so the
   // strict ALLOWED_URI_REGEXP below would strip target="_blank" (and rel) —
   // "_blank" is not a URI. This branch renders into the main document rather

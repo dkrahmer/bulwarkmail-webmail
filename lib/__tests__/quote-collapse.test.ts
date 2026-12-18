@@ -20,7 +20,7 @@ describe('setupQuoteCollapse', () => {
     document.body.innerHTML = '';
   });
 
-  it('collapses a Gmail-style trailing quote behind a toggle', () => {
+  it('shows a Gmail-style trailing quote expanded behind a toggle', () => {
     document.body.innerHTML = `
       <div dir="ltr">Thanks, sounds good!</div>
       <div class="gmail_quote">
@@ -30,16 +30,20 @@ describe('setupQuoteCollapse', () => {
     expect(setupQuoteCollapse(document, labels)).toBe(true);
 
     const quote = document.querySelector<HTMLElement>('.gmail_quote')!;
-    expect(display(quote)).toBe('none');
+    expect(quote).toBeVisible();
+    expect(checkbox().checked).toBe(true);
+    expect(shownLabel()).toBe(labels.hide);
     const btn = toggle()!;
     expect(btn).toBeTruthy();
-    expect(checkbox().checked).toBe(false);
-    expect(shownLabel()).toBe(labels.show);
     // Button sits directly before the quote it controls.
     expect(btn.nextElementSibling).toBe(quote);
+    btn.click();
+    expect(display(quote)).toBe('none');
+    expect(checkbox().checked).toBe(false);
+    expect(shownLabel()).toBe(labels.show);
   });
 
-  it('toggle expands and re-collapses, restoring the original inline display', () => {
+  it('toggle folds and expands again, restoring the original inline display', () => {
     document.body.innerHTML = `
       <p>reply text</p>
       <div class="gmail_quote" style="display:flex">quoted</div>`;
@@ -47,7 +51,6 @@ describe('setupQuoteCollapse', () => {
 
     const quote = document.querySelector<HTMLElement>('.gmail_quote')!;
     const btn = toggle()!;
-    btn.click();
     expect(display(quote)).toBe('flex');
     expect(checkbox().checked).toBe(true);
     expect(shownLabel()).toBe(labels.hide);
@@ -56,6 +59,11 @@ describe('setupQuoteCollapse', () => {
     expect(display(quote)).toBe('none');
     expect(checkbox().checked).toBe(false);
     expect(shownLabel()).toBe(labels.show);
+
+    btn.click();
+    expect(display(quote)).toBe('flex');
+    expect(checkbox().checked).toBe(true);
+    expect(shownLabel()).toBe(labels.hide);
   });
 
   it('folds by stylesheet alone, for frames where no listener runs (Safari)', () => {
@@ -68,20 +76,22 @@ describe('setupQuoteCollapse', () => {
     const quoted = document.getElementById('quoted')!;
     expect(quoted.hasAttribute(QUOTE_COLLAPSED_ATTR)).toBe(true);
     expect(quoted.getAttribute('style')).toBe('display:flex');
-    expect(quoted).not.toBeVisible();
+    expect(display(quoted)).toBe('flex');
+    expect(shownLabel()).toBe(labels.hide);
 
     // WebKit runs no parent-attached listener in a frame sandboxed without
     // allow-scripts; only the checkbox's native state changes on a click.
+    checkbox().checked = false;
+    expect(display(quoted)).toBe('none');
+    expect(quoted).not.toBeVisible();
+    expect(shownLabel()).toBe(labels.show);
     checkbox().checked = true;
     expect(display(quoted)).toBe('flex');
     expect(shownLabel()).toBe(labels.hide);
-    checkbox().checked = false;
-    expect(quoted).not.toBeVisible();
-    expect(shownLabel()).toBe(labels.show);
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it('collapses an Apple Mail cite blockquote but keeps the attribution line visible', () => {
+  it('shows an Apple Mail cite blockquote expanded but keeps the attribution line visible', () => {
     document.body.innerHTML = `
       <div>See you then.</div>
       <div>On 20 Jul 2026, at 10:00, Jane wrote:</div>
@@ -89,6 +99,8 @@ describe('setupQuoteCollapse', () => {
     expect(setupQuoteCollapse(document, labels)).toBe(true);
 
     const quote = document.querySelector<HTMLElement>('blockquote')!;
+    expect(quote).toBeVisible();
+    toggle()!.click();
     expect(display(quote)).toBe('none');
     expect(document.body.textContent).toContain('Jane wrote:');
   });
@@ -99,7 +111,10 @@ describe('setupQuoteCollapse', () => {
       <div>On Jul 20, John &lt;j@example.com&gt; wrote:</div>
       <div data-quoted-html style="border-left:2px solid #c5c5c5;padding-left:12px;">original</div>`;
     expect(setupQuoteCollapse(document, labels)).toBe(true);
-    expect(display(document.querySelector<HTMLElement>('[data-quoted-html]')!)).toBe('none');
+    const quote = document.querySelector<HTMLElement>('[data-quoted-html]')!;
+    expect(quote).toBeVisible();
+    toggle()!.click();
+    expect(display(quote)).toBe('none');
   });
 
   it('folds a native reply attribution and the quoted original together, leaving the signature visible', () => {
@@ -146,6 +161,8 @@ describe('setupQuoteCollapse', () => {
 
     const divs = [...document.querySelectorAll<HTMLElement>('body > div')];
     expect(divs[0]).toBeVisible();
+    expect(display(divs[1])).not.toBe('none');
+    toggle()!.click();
     expect(display(divs[1])).toBe('none');
     expect(display(divs[2])).toBe('none');
     expect(display(divs[3])).toBe('none');
@@ -157,6 +174,9 @@ describe('setupQuoteCollapse', () => {
       <div class="moz-cite-prefix">On 20.07.2026, Jane wrote:</div>
       <blockquote type="cite">original</blockquote>`;
     expect(setupQuoteCollapse(document, labels)).toBe(true);
+    expect(document.querySelector<HTMLElement>('.moz-cite-prefix')!).toBeVisible();
+    expect(document.querySelector<HTMLElement>('blockquote')!).toBeVisible();
+    toggle()!.click();
     expect(display(document.querySelector<HTMLElement>('.moz-cite-prefix')!)).toBe('none');
     expect(display(document.querySelector<HTMLElement>('blockquote')!)).toBe('none');
   });
@@ -165,9 +185,12 @@ describe('setupQuoteCollapse', () => {
     document.body.innerHTML = `<div dir="ltr">Works for me.</div><div dir="ltr"><br><blockquote type="cite">On 30 Oct 2026, at 17:02, John &lt;john@example.com&gt; wrote:<br><br></blockquote></div><blockquote type="cite"><div dir="ltr">Shall we meet on Friday?</div></blockquote>`;
     expect(setupQuoteCollapse(document, labels)).toBe(true);
     const [attribution, original] = [...document.querySelectorAll<HTMLElement>('blockquote')];
+    expect(attribution).toBeVisible();
+    expect(original).toBeVisible();
+    expect(document.querySelector<HTMLElement>('div[dir="ltr"]')!).toBeVisible();
+    toggle()!.click();
     expect(display(attribution)).toBe('none');
     expect(display(original)).toBe('none');
-    expect(document.querySelector<HTMLElement>('div[dir="ltr"]')!).toBeVisible();
   });
 
   it('collapses from the header block of an Outlook for Windows reply (#1476)', () => {
@@ -175,13 +198,18 @@ describe('setupQuoteCollapse', () => {
     expect(setupQuoteCollapse(document, labels)).toBe(true);
     const paragraphs = [...document.querySelectorAll<HTMLElement>('.WordSection1 > p')];
     expect(paragraphs[0]).toBeVisible();
+    expect(paragraphs[1]).toBeVisible();
+    toggle()!.click();
     expect(display(paragraphs[1])).toBe('none');
   });
 
   it('collapses an Outlook mobile reference message (#1476)', () => {
     document.body.innerHTML = `<div>On my way</div><div id="mail-editor-reference-message-container"><div><b>From:</b> John</div><div>Where are you?</div></div>`;
     expect(setupQuoteCollapse(document, labels)).toBe(true);
-    expect(display(document.getElementById('mail-editor-reference-message-container')!)).toBe('none');
+    const container = document.getElementById('mail-editor-reference-message-container')!;
+    expect(container).toBeVisible();
+    toggle()!.click();
+    expect(display(container)).toBe('none');
   });
 
   it('does not collapse when the quote is the entire message', () => {
@@ -327,7 +355,7 @@ describe('setupQuoteCollapse', () => {
     expect(document.querySelector('[data-quoted-html]')).toBeVisible();
   });
 
-  it.each([true, false])('notifies the reader after toggling, initially expanded: %s', (manual) => {
+  it.each([true, false])('notifies the reader after toggling, content after the quote: %s', (manual) => {
     document.body.innerHTML = '<p>Reply</p><div data-quoted-html style="display:flex">Original</div>'
       + (manual ? '<p>Signature</p>' : '');
     const quote = document.querySelector<HTMLElement>('[data-quoted-html]')!;
@@ -341,24 +369,25 @@ describe('setupQuoteCollapse', () => {
     toggle()!.click();
     toggle()!.click();
     expect(onToggle).toHaveBeenCalledTimes(2);
-    expect(states).toEqual(manual
-      ? [{ expanded: 'false', display: 'none' }, { expanded: 'true', display: 'flex' }]
-      : [{ expanded: 'true', display: 'flex' }, { expanded: 'false', display: 'none' }]);
+    expect(states).toEqual([{ expanded: 'false', display: 'none' }, { expanded: 'true', display: 'flex' }]);
   });
 
   it('ignores the reader stylesheet after a trailing quote when choosing its initial state', () => {
     document.body.innerHTML = '<p>Reply</p><div class="gmail_quote">Original</div>'
       + '<style>html,body{height:auto!important;min-height:0!important}body{overflow-y:hidden!important}</style>';
     expect(setupQuoteCollapse(document, labels)).toBe(true);
-    expect(document.querySelector('.gmail_quote')).not.toBeVisible();
-    expect(checkbox().checked).toBe(false);
+    expect(document.querySelector('.gmail_quote')).toBeVisible();
+    expect(checkbox().checked).toBe(true);
   });
 
-  it('still folds the full run of adjacent cite quotes when a stylesheet follows it', () => {
+  it('folds the full run of adjacent cite quotes when a stylesheet follows it', () => {
     document.body.innerHTML = '<p>Reply</p><blockquote type="cite">Attribution</blockquote>'
       + '<blockquote type="cite">Original</blockquote><style>body{height:auto}</style>';
     expect(setupQuoteCollapse(document, labels)).toBe(true);
     const quotes = document.querySelectorAll('blockquote');
+    expect(quotes[0]).toBeVisible();
+    expect(quotes[1]).toBeVisible();
+    toggle()!.click();
     expect(quotes[0]).not.toBeVisible();
     expect(quotes[1]).not.toBeVisible();
     expect(checkbox().checked).toBe(false);
@@ -375,6 +404,9 @@ describe('setupQuoteCollapse', () => {
     document.body.innerHTML = '<p>Reply</p><p>On Monday, Bob wrote:</p><blockquote>Original</blockquote>'
       + '<style>body{height:auto}</style>';
     expect(setupQuoteCollapse(document, labels)).toBe(true);
+    expect(document.querySelector('blockquote')).toBeVisible();
+    expect(checkbox().checked).toBe(true);
+    toggle()!.click();
     expect(document.querySelector('blockquote')).not.toBeVisible();
     expect(checkbox().checked).toBe(false);
   });
@@ -415,6 +447,8 @@ describe('setupQuoteCollapse', () => {
       </div>`;
     expect(setupQuoteCollapse(document, labels)).toBe(true);
     const outer = document.querySelector<HTMLElement>('blockquote')!;
+    expect(outer).toBeVisible();
+    toggle()!.click();
     expect(display(outer)).toBe('none');
     expect(document.body.textContent).toContain('Tracey Tiefisher wrote:');
   });
@@ -441,6 +475,8 @@ describe('setupQuoteCollapse', () => {
       walkerSpy.mockRestore();
     }
     expect(document.body.lastElementChild!.textContent).toBe('late quote');
+    expect(document.body.lastElementChild).toBeVisible();
+    toggle()!.click();
     expect(display((document.body.lastElementChild as HTMLElement))).toBe('none');
   });
 
@@ -452,6 +488,8 @@ describe('setupQuoteCollapse', () => {
     expect(setupQuoteCollapse(document, labels)).toBe(true);
     const last = document.body.lastElementChild as HTMLElement;
     expect(last.textContent).toBe('quoted rest');
+    expect(last).toBeVisible();
+    toggle()!.click();
     expect(display(last)).toBe('none');
   });
   describe('with "Always collapse quoted text"', () => {
@@ -515,13 +553,13 @@ describe('collapsePlainTextQuotes', () => {
     'sigma star gmbh | Eduard-Bodem-Gasse 6, 6020 Innsbruck, AUT',
   ].join('\n');
 
-  it('wraps the trailing quote run in <details>, keeping reply, attribution and signature visible', () => {
+  it('wraps the trailing quote run in an open <details>, keeping reply, attribution and signature visible', () => {
     const out = collapsePlainTextQuotes(plainTextToSafeHtml(raw), labels);
-    expect(out).toContain('<details>');
+    expect(out).toContain('<details open>');
     expect(out).toContain('•••');
-    expect(out).toContain(`title="${labels.show}"`);
+    expect(out).toContain(`title="${labels.hide}"`);
     // Quote run is inside the details, attribution and signature outside.
-    const details = out.slice(out.indexOf('<details>'), out.indexOf('</details>'));
+    const details = out.slice(out.indexOf('<details'), out.indexOf('</details>'));
     expect(details).toContain('getClientIP()');
     // The nested quoted attribution (00:28) collapses, the outer one (13:56) stays.
     expect(details).toContain('00:28');
@@ -532,11 +570,11 @@ describe('collapsePlainTextQuotes', () => {
     expect(outside).toContain('sigma star gmbh');
   });
 
-  it('round-trips through sanitizePlainTextRenderedHtml', () => {
+  it('round-trips the open quote through sanitizePlainTextRenderedHtml', () => {
     const out = sanitizePlainTextRenderedHtml(collapsePlainTextQuotes(plainTextToSafeHtml(raw), labels));
-    expect(out).toContain('<details>');
+    expect(out).toMatch(/<details open(?:="")?>/);
     expect(out).toContain('<summary');
-    expect(out).toContain(`title="${labels.show}"`);
+    expect(out).toContain(`title="${labels.hide}"`);
   });
 
   it('does not collapse a bottom-posted reply (content after the quote run)', () => {
@@ -562,7 +600,7 @@ describe('collapsePlainTextQuotes', () => {
   });
   describe('with "Always collapse quoted text"', () => {
     const always = { always: true };
-    const folded = (out: string) => [...out.matchAll(/<details>[\s\S]*?<\/details>/g)].map((m) => m[0]);
+    const folded = (out: string) => [...out.matchAll(/<details(?:\s[^>]*)?>[\s\S]*?<\/details>/g)].map((m) => m[0]);
 
     it('folds a quote that has a signature without a "-- " line after it', () => {
       const safe = plainTextToSafeHtml('Sounds good.\n\nTom wrote:\n> what do you think?\n\nJane Doe\nExample Ltd');
@@ -603,9 +641,12 @@ describe('collapsePlainTextQuotes', () => {
       expect(collapsePlainTextQuotes(safe, labels, always)).toBe(safe);
     });
 
-    it('gives a trailing quote the same markup as without the setting', () => {
+    it('starts a trailing quote folded, not open as without the setting', () => {
       const safe = plainTextToSafeHtml(raw);
-      expect(collapsePlainTextQuotes(safe, labels, always)).toBe(collapsePlainTextQuotes(safe, labels));
+      const out = collapsePlainTextQuotes(safe, labels, always);
+      expect(out).not.toContain('<details open>');
+      expect(folded(out)).toHaveLength(1);
+      expect(out).not.toBe(collapsePlainTextQuotes(safe, labels));
     });
   });
 });

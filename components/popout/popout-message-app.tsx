@@ -275,6 +275,7 @@ function PopoutMessage({ emailId, accountId, ownerAccountId, fromLink }: { email
         accountId={ownerAccountId}
         onLoaded={handleLoaded}
         onClose={handleClose}
+        closeOnEscape
         onOpenCompose={openComposeFromMessage}
         liveState={liveState}
         onMailChanged={handleMailChanged}

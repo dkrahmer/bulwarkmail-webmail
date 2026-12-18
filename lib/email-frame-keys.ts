@@ -50,11 +50,16 @@ export function isFrameKeyForApp(event: KeyboardEvent, doc: Document): boolean {
 function listFocusTarget(doc: Document): HTMLElement | null {
   const list = doc.getElementById("message-list");
   if (!list) return null;
-  return (
+  // Fullscreen reading hides the list: there is no row to give the focus to,
+  // so Escape closes the message instead of moving focus off screen.
+  if (typeof list.checkVisibility === "function" && !list.checkVisibility()) return null;
+  const target = (
     list.querySelector<HTMLElement>('[role="row"][aria-current="true"]') ??
     list.querySelector<HTMLElement>('[role="row"][tabindex="0"]') ??
     list
   );
+  if (typeof target.checkVisibility === "function" && !target.checkVisibility()) return null;
+  return target;
 }
 
 /**

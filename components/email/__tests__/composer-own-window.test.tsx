@@ -354,6 +354,22 @@ describe('a composer that is all its window shows', () => {
     expect(creations).toEqual([]);
   });
 
+  it('closes an untouched window on Escape from anywhere in it', () => {
+    const onClose = vi.fn();
+    mount({ ownWindow: {}, onClose });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(creations).toEqual([]);
+  });
+
+  it('leaves a window with edits open on Escape outside the composer', () => {
+    const onClose = vi.fn();
+    mount({ ownWindow: {}, onClose });
+    fireEvent.change(subjectField(), { target: { value: 'Started' } });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('does not ask again, or save again, once the autosave has it', async () => {
     const onDraftSaved = vi.fn();
     mount({ ownWindow: { onDraftSaved } });

@@ -79,3 +79,29 @@ describe.each(readers)('quoted text with a signature after it, in %s', (_name, s
     expect(container.textContent).toContain('Jane Doe');
   });
 });
+
+describe('a trailing quoted reply', () => {
+  beforeEach(() => {
+    useSettingsStore.getState().resetToDefaults();
+  });
+
+  it('shows the full email by default and starts folded with "Always collapse quoted text"', () => {
+    const trailing = {
+      ...email,
+      bodyValues: { '1': { value: 'Sounds good.\n\nTom wrote:\n> what do you think?\n\n-- \nJane Doe' } },
+    } as unknown as Email;
+    const props = { email: trailing, mailboxes, selectedMailbox: 'inbox', currentMailboxRole: 'inbox', isLoading: false };
+    const first = render(<EmailViewer {...props} />);
+    const open = first.container.querySelector('details');
+    expect(open).not.toBeNull();
+    expect(open!.open).toBe(true);
+    expect(open!.textContent).toContain('what do you think?');
+    first.unmount();
+
+    useSettingsStore.setState({ alwaysCollapseQuotes: true });
+    const second = render(<EmailViewer {...props} />);
+    const folded = second.container.querySelector('details');
+    expect(folded).not.toBeNull();
+    expect(folded!.open).toBe(false);
+  });
+});

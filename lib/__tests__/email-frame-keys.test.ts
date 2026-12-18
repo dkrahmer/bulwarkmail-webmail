@@ -96,6 +96,18 @@ describe('keys pressed in a message body', () => {
     expect(handlers.onCloseEmail).toHaveBeenCalledTimes(1);
   });
 
+  it('Escape with the list hidden (fullscreen reading) closes the message', () => {
+    const handlers = mountShortcuts();
+    const list = document.createElement('div');
+    list.id = 'message-list';
+    list.innerHTML = '<div role="row" tabindex="-1" aria-current="true">B</div>';
+    Object.defineProperty(list, 'checkVisibility', { value: () => false });
+    document.body.appendChild(list);
+    const { doc } = frameWith('<p>Text</p>');
+    pressIn(doc, doc.querySelector('p')!, 'Escape', 'Escape');
+    expect(handlers.onCloseEmail).toHaveBeenCalledTimes(1);
+  });
+
   it('stop while a menu is open on the page', () => {
     const handlers = mountShortcuts();
     const menu = document.createElement('div');

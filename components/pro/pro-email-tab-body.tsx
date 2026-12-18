@@ -16,6 +16,7 @@ import { useIdentityStore } from "@/stores/identity-store";
 import { useProMultiAccountIdentities } from "@/hooks/use-pro-multi-account-identities";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useIsFocusedProTab } from "@/hooks/use-pane-context";
+import { isAppShortcutBlocked } from "@/lib/keyboard";
 import { findDraftIdentityIdForLogin } from "@/lib/draft-source";
 import { deliveryAddresses } from "@/lib/reply-identity";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -114,6 +115,8 @@ interface ProEmailViewProps {
    * folder tab's selection).
    */
   onClose: () => void;
+  /** In a full-screen message view (its own window or a Pro email tab), Escape closes it. */
+  closeOnEscape?: boolean;
   /** A folder host archives its own rows, outside the Mail tab's global list. */
   onArchiveEmail?: (email: Email) => Promise<void>;
   /** A folder host moves its own message, outside Mail's global list. */
@@ -179,7 +182,7 @@ export function buildReplyContext(email: Email, source: EmailWriteSource): ProRe
  * Hosted by `ProEmailTabBody` (a dedicated email tab) and by the folder tab's
  * reading pane.
  */
-export function ProEmailView({ emailId, client: clientOverride, clientAccountId, accountId, onLoaded, onOpenCompose, liveState, onMailChanged, noAutomaticActions, markReadOnOpen, replyActionsOnTop, conversation, onClose, onArchiveEmail, onMoveEmail, moveMailboxes, onTrashEmail, className }: ProEmailViewProps) {
+export function ProEmailView({ emailId, client: clientOverride, clientAccountId, accountId, onLoaded, onOpenCompose, liveState, onMailChanged, noAutomaticActions, markReadOnOpen, replyActionsOnTop, conversation, onClose, closeOnEscape, onArchiveEmail, onMoveEmail, moveMailboxes, onTrashEmail, className }: ProEmailViewProps) {
   const t = useTranslations();
   const tNotifications = useTranslations('notifications');
   const tRemove = useTranslations('remove_questions');
@@ -722,6 +725,20 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
   // An attachment shown in the preview because the message's account turned
   // downloads off (Organisation > Devices); the tab downloads otherwise.
   const [preview, setPreview] = useState<{ blobId: string; name: string; type?: string; context: EmailBlobContext; policyAccount: string | null } | null>(null);
+  // Escape closes a full-screen message view, unless a dialog, menu or a
+  // field being typed in has the key (isAppShortcutBlocked says so).
+  useEffect(() => {
+    if (!closeOnEscape || !(isFocusedTab || inOwnWindow)) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.defaultPrevented || showShortcuts || moveDialogOpen || preview
+        || confirmDialogProps.isOpen || isAppShortcutBlocked(event)) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeOnEscape, isFocusedTab, inOwnWindow, showShortcuts, moveDialogOpen, preview, confirmDialogProps.isOpen, onClose]);
   const handleDownloadAttachment = useCallback(async (blobId: string, name: string, type?: string, forceDownload?: boolean, source?: EmailBlobContext) => {
     const context = source ?? blobSource;
     if (!context.client) return;
@@ -945,6 +962,7 @@ export function ProEmailTabBody({ tabId, data }: ProEmailTabBodyProps) {
       accountId={data.accountId || (data.clientAccountId ? undefined : ownerAccountId)}
       onLoaded={handleLoaded}
       onClose={handleClose}
+      closeOnEscape
       className="w-full"
     />
   );
