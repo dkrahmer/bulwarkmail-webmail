@@ -16,6 +16,7 @@ import { retainingCrossView, updateRetainedForView } from "@/stores/email/retain
 import { ruleKeys } from "@/stores/email/row-where";
 import { accountFolders, isAggregateListView, listRowSource, loginClient, resolveActionClient, resolveEmailActionContext, resolveEmailBlobContext, resolveKeywordActionContext, resolveSourceActionContext, resolveViewAccountId, sourceRowMatcher } from "@/stores/email/routing";
 import { setKeyword, singleEmailMatcher, withCachedKeyword, withRowKeywords } from "@/stores/email/row-patches";
+import { sectionAfterReadChange } from "@/lib/unread-first";
 import { NOT_IN_LIST, groupByOwner, groupBySource, resolveSelectedEmails, resolveSelectionRows, sourceBatchClient, sourceRowKey } from "@/stores/email/source-batches";
 import type { EmailStore, StoreGet, StoreSet } from "@/stores/email/types";
 
@@ -133,6 +134,13 @@ function readStatePatch(
   const affectedKeys = new Set(affectedEmails.map(sourceRowKey));
   const threadEmailsCache = withCachedKeyword(get().threadEmailsCache, member => affectedKeys.has(sourceRowKey(member)), KEYWORD_SEEN, read);
 
+  // The unread-first inbox's section follows the accepted read states too:
+  // now-read mail leaves it and now-unread mail joins it at once.
+  const section = get().unreadSection?.mailboxId === get().selectedMailbox ? get().unreadSection : null;
+  const nextSection = section
+    ? sectionAfterReadChange(section, affectedEmails.filter(email => (email.keywords?.[KEYWORD_SEEN] ?? false) !== read).map(email => email.id), read)
+    : null;
+
   // Keep the current reader's full message, patching only the accepted
   // read state. A targeted write has ids rather than scoped selection keys.
   const selectedEmail = get().selectedEmail;
@@ -151,6 +159,7 @@ function readStatePatch(
     tagCounts,
     retainedInViewIds,
     threadEmailsCache,
+    ...(nextSection && nextSection !== section ? { unreadSection: nextSection } : {}),
   };
 }
 
@@ -174,8 +183,11 @@ function readRowPatch(state: EmailStore, target: (email: Email) => boolean, emai
   const emailInState = state.emails.find(target);
   if (!emailInState || (emailInState.keywords?.[KEYWORD_SEEN] ?? false) === read) return { processingReadStatus };
   const delta = read ? -1 : 1;
+  const section = state.unreadSection?.mailboxId === state.selectedMailbox ? state.unreadSection : null;
+  const nextSection = section ? sectionAfterReadChange(section, [emailId], read) : null;
   return {
     ...withRowKeywords(state, target, setKeyword(KEYWORD_SEEN, read)),
+    ...(nextSection && nextSection !== section ? { unreadSection: nextSection } : {}),
     retainedInViewIds: updateRetainedForView(
       state.retainedInViewIds,
       retainingCrossView(state) === 'unread' ? (read ? 'add' : 'remove') : 'none',
@@ -518,10 +530,15 @@ export function createFlagsSlice(set: StoreSet, get: StoreGet): Pick<EmailStore,
             }, readCounts([previous], delta < 0, knownMessages(state)))
           : {};
 
+        const inList = state.emails.some(isTarget);
+        const section = state.unreadSection?.mailboxId === state.selectedMailbox ? state.unreadSection : null;
+        const nextSection = inList && section && previous && wasRead !== isRead
+          ? sectionAfterReadChange(section, [emailId], isRead) : section;
         return {
           ...withRowKeywords(state, isTarget, () => ({ ...keywords })),
           ...mailboxPatch,
           tagCounts: applyTagCountReadDelta(state.tagCounts, [{ keywords, delta }]),
+          ...(nextSection && nextSection !== section ? { unreadSection: nextSection } : {}),
         };
       });
     },

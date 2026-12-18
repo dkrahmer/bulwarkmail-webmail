@@ -9,13 +9,13 @@ import type { IJMAPClient } from "@/lib/jmap/client-interface";
 import { useSettingsStore, getMessageListOrderFor } from "@/stores/settings-store";
 import { buildJMAPFilter, isFilterEmpty, textFilter } from "@/lib/jmap/search-utils";
 import { knownTagIds } from "@/lib/known-tag-ids";
-import { emailKeyFor, threadKeyFor } from "@/lib/thread-utils";
+import { emailKeyFor } from "@/lib/thread-utils";
 import { positionsByAccount, fetchTagEmails, trashAndJunkIds, searchAcrossAccounts, advancedSearchAcrossAccounts } from "@/lib/unified-mailbox";
 import { isAllFoldersSearchScope } from "@/lib/search-scope-folders";
 import { useAuthStore } from "@/stores/auth-store";
 import { currentStoreEpoch } from "@/lib/store-epoch";
 import { folderListKey, forgetFolderLists, rememberFolderList, rememberedFolderList } from "@/lib/folder-list-cache";
-import { openSectionRows, sectionFromUnreadRows, unreadSectionRowCount, withoutReached } from "@/lib/unread-first";
+import { sectionFromUnreadRows, unreadSectionRowCount, withoutReached } from "@/lib/unread-first";
 import { buildTagViewAccountClients, buildUnifiedAccountClients, tagViewAccounts, unifiedScopeOptions } from "@/stores/email/account-clients";
 import { loadAggregatePage } from "@/stores/email/aggregate-pages";
 import { applyEmailDeltaNow } from "@/stores/email/delta-sync";
@@ -467,18 +467,12 @@ async function nextFolderPage(effectiveClient: IJMAPClient, view: ListSnapshot, 
   );
   if (!isCurrentView()) return undefined;
   // A kept row this page reached is back in order, and so is a row
-  // of the Unread section that was read since, but for the open
-  // conversation's (openSectionRows).
+  // of the Unread section that was read since.
   const reached = new Set(result.emails.map(e => e.id));
   if (outOfOrder > 0 && [...retained].some(id => reached.has(id))) {
     set({ retainedInViewIds: new Set([...get().retainedInViewIds].filter(id => !reached.has(id))) });
   }
-  const open = get().selectedEmail;
-  const unreadSection = withoutReached(
-    get().unreadSection,
-    reached,
-    openSectionRows(get().emails, get().unreadSection, open ? threadKeyFor(open) : null),
-  );
+  const unreadSection = withoutReached(get().unreadSection, reached);
   if (unreadSection !== get().unreadSection) set({ unreadSection });
   return result;
 }

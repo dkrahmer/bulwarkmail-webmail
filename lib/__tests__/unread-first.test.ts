@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Email } from '@/lib/jmap/types';
-import { andFilters, isUnreadFirstView, mergeUnreadSection, openSectionRows, withoutReached, type UnreadSection } from '../unread-first';
+import { andFilters, isUnreadFirstView, mergeUnreadSection, sectionAfterReadChange, withoutReached, type UnreadSection } from '../unread-first';
 
 const mail = (id: string, threadId = `thread-${id}`) => ({ id, threadId, keywords: {} }) as Email;
 const section = (...ids: string[]): UnreadSection => ({ mailboxId: 'inbox', ids: new Set(ids), total: ids.length });
@@ -13,19 +13,19 @@ describe('mergeUnreadSection', () => {
     expect([...merged.ids]).toEqual(['u3', 'u1']);
   });
 
-  it('keeps the open conversation\'s message that left the section', () => {
+  it('moves the open conversation\'s message that left the section to everything else', () => {
     const list = [mail('u1'), mail('u2', 'open'), mail('r1')];
     const merged = mergeUnreadSection(list, section('u1', 'u2'), [mail('u1')], 'open');
     expect(merged.emails.map((e) => e.id)).toEqual(['u1', 'u2', 'r1']);
-    expect(merged.ids.has('u2')).toBe(true);
+    expect([...merged.ids]).toEqual(['u1']);
+    expect(merged.ids.has('u2')).toBe(false);
   });
 
-  it('keeps that message at its place in the section, not after it (#1453)', () => {
-    const at = (id: string, minute: number, threadId?: string) =>
-      ({ ...mail(id, threadId), receivedAt: new Date(Date.UTC(2026, 9, 1, 0, minute)).toISOString() }) as Email;
-    const list = [at('u1', 50), at('u2', 40, 'open'), at('u3', 30), at('r1', 45)];
-    const merged = mergeUnreadSection(list, section('u1', 'u2', 'u3'), [at('u1', 50), at('u3', 30)], 'open');
-    expect(merged.emails.map((e) => e.id)).toEqual(['u1', 'u2', 'u3', 'r1']);
+  it('drops a row that left the section and is not open', () => {
+    const list = [mail('u1'), mail('u2'), mail('r1')];
+    const merged = mergeUnreadSection(list, section('u1', 'u2'), [mail('u1')], null);
+    expect(merged.emails.map((e) => e.id)).toEqual(['u1', 'r1']);
+    expect([...merged.ids]).toEqual(['u1']);
   });
 
   it('takes a row of the main list the section now has into the section', () => {
@@ -47,11 +47,24 @@ describe('withoutReached', () => {
   });
 });
 
-describe('openSectionRows', () => {
-  it('is the section\'s rows of the open conversation', () => {
-    const list = [mail('u1', 'open'), mail('u2'), mail('r1', 'open')];
-    expect([...openSectionRows(list, section('u1', 'u2'), 'open')]).toEqual(['u1']);
-    expect(openSectionRows(list, section('u1', 'u2'), null).size).toBe(0);
+describe('sectionAfterReadChange', () => {
+  it('takes read messages out and puts unread messages back in, with the total', () => {
+    const before = section('u1', 'u2');
+    const afterRead = sectionAfterReadChange(before, ['u1'], true)!;
+    expect([...afterRead.ids]).toEqual(['u2']);
+    expect(afterRead.total).toBe(1);
+    expect(afterRead).not.toBe(before);
+
+    const afterUnread = sectionAfterReadChange(afterRead, ['u3'], false)!;
+    expect([...afterUnread.ids]).toEqual(['u2', 'u3']);
+    expect(afterUnread.total).toBe(2);
+  });
+
+  it('returns the same section when nothing changes', () => {
+    const before = section('u1');
+    expect(sectionAfterReadChange(before, ['u1'], false)).toBe(before);
+    expect(sectionAfterReadChange(before, ['u2'], true)).toBe(before);
+    expect(sectionAfterReadChange(null, ['u1'], true)).toBeNull();
   });
 });
 

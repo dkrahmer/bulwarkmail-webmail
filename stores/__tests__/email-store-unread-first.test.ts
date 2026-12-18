@@ -146,6 +146,22 @@ describe('the "Unread first" inbox', () => {
     expect(ids()).toHaveLength(28);
   });
 
+  it('takes a message out of the section as soon as it is marked read, without a refresh', async () => {
+    const c = server(inboxRows());
+    await useEmailStore.getState().fetchEmails(c, 'inbox');
+
+    await useEmailStore.getState().markAsRead(c, 'm5', true);
+
+    const state = useEmailStore.getState();
+    expect(state.unreadSection!.ids.has('m5')).toBe(false);
+    expect(state.unreadSection!.total).toBe(2);
+    expect(state.emails.find((e) => e.id === 'm5')!.keywords.$seen).toBe(true);
+
+    await useEmailStore.getState().markAsRead(c, 'm5', false);
+    expect(useEmailStore.getState().unreadSection!.ids.has('m5')).toBe(true);
+    expect(useEmailStore.getState().unreadSection!.total).toBe(3);
+  });
+
   it('moves a message read meanwhile from the section to everything else', async () => {
     const rows = inboxRows();
     const c = server(rows);
@@ -170,29 +186,25 @@ describe('the "Unread first" inbox', () => {
     await useEmailStore.getState().refreshCurrentMailbox(c);
   }
 
-  it('keeps the message opened in the section where it was, so archiving it opens the next unread one (#1453)', async () => {
+  it('takes the opened message out of the section at once and leaves it in the list', async () => {
     const c = server(inboxRows());
     await useEmailStore.getState().fetchEmails(c, 'inbox');
 
     await openAndRead(c, 'm5');
 
-    expect(ids().slice(0, 3)).toEqual(['m1', 'm5', 'm9']);
+    expect(useEmailStore.getState().unreadSection!.ids.has('m5')).toBe(false);
+    expect(ids().slice(0, 2)).toEqual(['m1', 'm9']);
     expect(ids().filter((id) => id === 'm5')).toHaveLength(1);
-    expect(useEmailStore.getState().unreadSection!.ids.has('m5')).toBe(true);
-
-    await useEmailStore.getState().moveThreadToMailbox(c, 'm5', 'archive');
-
-    expect(useEmailStore.getState().selectedEmail?.id).toBe('m9');
   });
 
-  it('opens the newest read message after archiving the last unread one', async () => {
+  it('opens the next message in the list after archiving the last unread one', async () => {
     const c = server(inboxRows());
     await useEmailStore.getState().fetchEmails(c, 'inbox');
 
     await openAndRead(c, 'm9');
     await useEmailStore.getState().moveThreadToMailbox(c, 'm9', 'archive');
 
-    expect(useEmailStore.getState().selectedEmail?.id).toBe('m0');
+    expect(useEmailStore.getState().selectedEmail?.id).toBe('m10');
   });
 
   it('counts the open message the read page has as loaded', async () => {
@@ -210,12 +222,10 @@ describe('the "Unread first" inbox', () => {
     expect(new Set(ids()).size).toBe(33);
   });
 
-  it('lets the message read go to everything else once another one is opened', async () => {
+  it('puts the message opened from the section in everything else at once', async () => {
     const c = server(inboxRows());
     await useEmailStore.getState().fetchEmails(c, 'inbox');
     await openAndRead(c, 'm5');
-
-    await openAndRead(c, 'm1');
 
     const state = useEmailStore.getState();
     expect(state.unreadSection!.ids.has('m5')).toBe(false);

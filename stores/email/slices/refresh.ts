@@ -7,7 +7,7 @@ import { knownTagIds } from "@/lib/known-tag-ids";
 import { threadKeyFor } from "@/lib/thread-utils";
 import { fetchTagEmails, advancedSearchAcrossAccounts } from "@/lib/unified-mailbox";
 import { isAllFoldersSearchScope } from "@/lib/search-scope-folders";
-import { unreadSectionSize, openSectionRows, withoutReached, unreadSectionStep, type UnreadSection } from "@/lib/unread-first";
+import { unreadSectionSize, withoutReached, unreadSectionStep, type UnreadSection } from "@/lib/unread-first";
 import { buildUnifiedAccountClients, tagViewAccounts, unifiedScopeOptions } from "@/stores/email/account-clients";
 import { loadAggregatePage } from "@/stores/email/aggregate-pages";
 import { applyUnreadSection, draftThreadsPatch, folderListFilter, loadUnreadSection, notifyNewInboxMail, unreadFirstFor } from "@/stores/email/folder-list";
@@ -365,7 +365,6 @@ function applyRefreshedList(
   page: RefreshPage,
   query: RefreshQuery,
   merge: MergedRefresh,
-  openInPage: number,
   set: StoreSet,
 ): void {
   const { merged, retainedInViewIds, retainedAddedCount, unreadSection, sectionRows } = merge;
@@ -376,12 +375,11 @@ function applyRefreshedList(
   const effectiveTotal = (page.total || 0) + retainedAddedCount;
   // hasMore should reflect whether there are still more emails beyond
   // what we have loaded, using the fresh total from the server. The
-  // Unread section's rows are not part of that total, but for the open
-  // conversation's the page had (openInPage).
+  // Unread section's rows are not part of that total.
   // A total below the page it came with is one the server did not give:
   // then only a full page tells that more may follow (#1364).
-  const hasMore = (page.total || 0) >= page.emails.length + openInPage
-    ? merged.length - sectionRows.length + openInPage < effectiveTotal
+  const hasMore = (page.total || 0) >= page.emails.length
+    ? merged.length - sectionRows.length < effectiveTotal
     : page.hasMore;
   const changedThreadIds = changedThreadKeys(listed, merged);
   set((state) => {
@@ -456,19 +454,12 @@ async function refreshView(client: IJMAPClient, set: StoreSet, get: StoreGet): P
     const listed = get().emails;
     const insertedCount = Math.max((page.total || 0) - get().totalEmails, 0);
 
-    // The open conversation's rows of the Unread section stay there, read
-    // since or not (openSectionRows), so the read mail's page leaves them out.
-    const openEmail = get().selectedEmail;
-    const openInSection = openSectionRows(listed, get().unreadSection, openEmail ? threadKeyFor(openEmail) : null);
-    const openInPage = openInSection.size > 0 ? page.emails.filter(e => openInSection.has(e.id)).length : 0;
-    if (openInPage > 0) page = { ...page, emails: page.emails.filter(e => !openInSection.has(e.id)) };
-
     const arrived = selectedKeyword ? undefined : newInboxMail(page, listed, query, insertedCount);
     if (arrived && query.mailbox) notifyNewInboxMail(client, query.mailbox, arrived, get);
 
     const merge = mergeRefreshedPage(page, listed, query, insertedCount, view, get);
     if (listChanged(listed, merge.merged)) {
-      applyRefreshedList(listed, page, query, merge, openInPage, set);
+      applyRefreshedList(listed, page, query, merge, set);
       refetchExpandedThreads(client, isCurrentView, set, get);
       // Fetch full thread counts in the background (non-blocking)
       void get().fetchThreadEmailCounts(client);

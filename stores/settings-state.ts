@@ -650,7 +650,7 @@ export const DEFAULT_SETTINGS = {
   fontSize: 'medium' as FontSize,
   density: 'regular' as Density,
   interfaceLayout: 'default' as InterfaceLayout,
-  mvInboxType: 'unread-first' as MvInboxType,
+  mvInboxType: 'default' as MvInboxType,
   mvUnreadSectionSize: UNREAD_SECTION_SIZE,
   mvUnreadSectionCollapsed: false,
   mvEverythingElseCollapsed: false,

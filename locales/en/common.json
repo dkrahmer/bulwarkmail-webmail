@@ -2241,8 +2241,8 @@
     "email_behavior": {
       "inbox_type": {
         "label": "Inbox type",
-        "description": "Unread first shows your newest unread messages in a section above the rest of the inbox",
-        "default": "Default",
+        "description": "Single list shows all messages in one list. Unread first shows your newest unread messages in a section above the rest of the inbox",
+        "default": "Single list",
         "unread_first": "Unread first"
       },
       "unread_section_size": {

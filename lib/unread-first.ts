@@ -1,7 +1,6 @@
 import type { Email } from '@/lib/jmap/types';
 import type { InterfaceLayout, MvInboxType } from '@/stores/settings-state';
 import { threadKeyFor } from '@/lib/thread-utils';
-import { compareEmails } from '@/lib/message-list-order';
 
 /**
  * Mountain View's "Unread first" inbox, as Gmail has it: the newest unread
@@ -98,21 +97,6 @@ export function unreadSectionRowCount(emails: Email[], section: UnreadSection | 
   return count;
 }
 
-/**
- * The section's rows of the open conversation. They stay in the section,
- * read or not, until something else is opened: the message read is still
- * where it was opened, so the next one after it is the next unread one
- * (#1453), and "mark as unread" finds it there.
- */
-export function openSectionRows(emails: Email[], section: UnreadSection | null, openThreadKey: string | null): Set<string> {
-  const ids = new Set<string>();
-  if (!section || !openThreadKey) return ids;
-  for (const email of emails) {
-    if (section.ids.has(email.id) && threadKeyFor(email) === openThreadKey) ids.add(email.id);
-  }
-  return ids;
-}
-
 /** The section without the rows a page of the main query has just reached, but for the `kept` ones. */
 export function withoutReached(
   section: UnreadSection | null,
@@ -130,12 +114,40 @@ export function withoutReached(
 }
 
 /**
+ * The section after read state changed for messages in the open inbox list:
+ * a message marked read leaves the Unread section at once, and one marked
+ * unread joins it, so neither waits for the next refresh.
+ */
+export function sectionAfterReadChange(
+  section: UnreadSection | null,
+  ids: Iterable<string>,
+  read: boolean,
+): UnreadSection | null {
+  if (!section) return section;
+  let nextIds: Set<string> | null = null;
+  let total = section.total;
+  for (const id of ids) {
+    const current = nextIds ?? section.ids;
+    if (read) {
+      if (!current.has(id)) continue;
+      nextIds ??= new Set(section.ids);
+      nextIds.delete(id);
+      total = Math.max(0, total - 1);
+    } else {
+      if (current.has(id)) continue;
+      nextIds ??= new Set(section.ids);
+      nextIds.add(id);
+      total += 1;
+    }
+  }
+  return nextIds ? { ...section, ids: nextIds, total } : section;
+}
+
+/**
  * Put a freshly loaded section into the list. Rows of the old section that
- * are gone from it leave the list, except the open conversation's: every
- * action looks its message up in the list, so "mark as unread" on the mail
- * just read must still find it. They keep their place in the section, the
- * order it is loaded in, or the message after the one archived would be
- * the first read one (#1453).
+ * are gone from it leave the section at once. The open conversation's stay
+ * in the list, in Everything else, so every action still finds the mail
+ * just read (for example "mark as unread").
  */
 export function mergeUnreadSection(
   emails: Email[],
@@ -145,29 +157,17 @@ export function mergeUnreadSection(
 ): { emails: Email[]; ids: Set<string> } {
   const freshIds = new Set(fresh.map((e) => e.id));
   const ids = new Set(freshIds);
-  const kept: Email[] = [];
   const rest: Email[] = [];
   for (const email of emails) {
     if (freshIds.has(email.id)) continue;
     if (previous?.ids.has(email.id)) {
-      if (openThreadKey && threadKeyFor(email) === openThreadKey) {
-        kept.push(email);
-        ids.add(email.id);
-      }
+      if (openThreadKey && threadKeyFor(email) === openThreadKey) rest.push(email);
       continue;
     }
     rest.push(email);
   }
-  const section = [...fresh];
-  for (const email of kept) {
-    const at = section.findIndex((other) => sectionOrder(email, other) < 0);
-    section.splice(at === -1 ? section.length : at, 0, email);
-  }
-  return { emails: [...section, ...rest], ids };
+  return { emails: [...fresh, ...rest], ids };
 }
-
-/** The order loadUnreadSection asks the server for. */
-const sectionOrder = compareEmails([], { pinnedFirst: true });
 
 /** A section put back together from a list remembered or restored without one: its unread rows. */
 export function sectionFromUnreadRows(emails: Email[], mailboxId: string, total?: number): UnreadSection {

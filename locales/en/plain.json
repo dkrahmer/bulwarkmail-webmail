@@ -245,7 +245,7 @@
     },
     "email_behavior": {
       "inbox_type": {
-        "description": "With \"Unread first\", your newest unread messages are shown at the top of the inbox"
+        "description": "\"Single list\" shows all messages in one list. With \"Unread first\", your newest unread messages are shown in a section above the rest of the inbox"
       },
       "clear_search_on_folder_change": {
         "description": "When you open another folder, your search ends and you see the whole folder. When this is off, the search continues in the new folder."

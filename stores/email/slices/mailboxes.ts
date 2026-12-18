@@ -876,6 +876,9 @@ export function createMailboxesSlice(set: StoreSet, get: StoreGet): Pick<EmailSt
         // and zero-out the mailbox unread counter.
         set((state) => ({
           ...(isSameList() ? withRowKeywords(state, (e) => !!e.mailboxIds?.[mailboxId], setKeyword(KEYWORD_SEEN, true)) : {}),
+          // In the "Unread first" inbox, the whole Unread section is read now.
+          ...(isSameList() && state.unreadSection?.mailboxId === mailboxId
+            ? { unreadSection: { ...state.unreadSection, ids: new Set<string>(), total: 0 } } : {}),
           // In the folder list of the login the folder is from.
           ...patchViewedFolders(state, viewing, (mb) => (mb.id === mailboxId ? { ...mb, unreadEmails: 0, unreadThreads: 0 } : mb)),
         }));

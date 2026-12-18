@@ -54,6 +54,7 @@ export function migrateSettings(persisted: unknown, version: number): SettingsSt
   migrateUndoSendDefault(state);
   migrateTrustedSendersBookDefault(state);
   migrateFocusOutlineDefault(state);
+  migrateInboxTypeDefault(state);
   // v15: attachments always sit under the header; the setting is gone.
   dropAttachmentPosition(state);
   // v8: admin policy defaults (#1248) skip settings the user chose.
@@ -70,6 +71,8 @@ export function migrateSettings(persisted: unknown, version: number): SettingsSt
     }
     state.emailKeywordsChoiceTracked = true;
   }
+  // v18: the inbox is one plain list by default.
+  if (version < 18) migrateInboxTypeDefault(state);
   migrateAnimationsSetting(state);
   return state as unknown as SettingsState;
 }
@@ -170,6 +173,18 @@ function migrateFocusOutlineDefault(state: Record<string, unknown>): void {
 }
 
 /**
+ * v18: the inbox is one plain list by default, not "Unread first".
+ * "Unread first" the user never picked was only the old default and moves
+ * to the single list; one they picked stays. Imports and server copies from
+ * older builds still carry it and go through this too.
+ */
+function migrateInboxTypeDefault(state: Record<string, unknown>): void {
+  if (state.mvInboxType !== 'unread-first') return;
+  const chosen = Array.isArray(state.explicitSettings) && state.explicitSettings.includes('mvInboxType');
+  if (!chosen) state.mvInboxType = 'default';
+}
+
+/**
  * Tasks are on by default (pim-8). Off that the user never chose was only
  * the old default and turns on; off they chose stays off. Imports and
  * server copies from older builds still carry the old default and go
@@ -224,6 +239,7 @@ export function migrateImportedSettings(settings: Record<string, unknown>): void
   migrateUndoSendDefault(settings);
   migrateTrustedSendersBookDefault(settings);
   migrateFocusOutlineDefault(settings);
+  migrateInboxTypeDefault(settings);
   dropAttachmentPosition(settings);
   migrateUntrackedKeywords(settings);
 }
